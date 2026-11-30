@@ -3,7 +3,6 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  Hourglass,
   KeyRound,
   Lock,
   QrCode,
@@ -155,7 +154,7 @@ export const StudentSignInScreen: React.FC<StudentSignInScreenProps> = ({
     const trimmedEmail = emailInput.trim() || 'aspirant.wbpsc@gmail.com';
     const resolvedName =
       nameInput.trim() ||
-      (trimmedEmail === ADMIN_EMAIL ? 'Gourab Saheb (Admin)' : 'WBPSC Aspirant');
+      (trimmedEmail === ADMIN_EMAIL ? 'Portal Administrator' : 'WBPSC Aspirant');
     onSignInSuccess(trimmedEmail, resolvedName);
   };
 
@@ -306,17 +305,6 @@ export const StudentSignInScreen: React.FC<StudentSignInScreenProps> = ({
       {/* RIGHT PANEL: Royal Navy Showcase Card (Matches Image 2) */}
       <div className="lg:col-span-6 bg-gradient-to-br from-[#0F1B2E] via-[#13223A] to-[#0B1526] text-white p-6 sm:p-10 flex flex-col justify-between relative overflow-hidden">
         <div className="space-y-6 relative z-10">
-          {/* Top Amber Pill Badge: Limited Seat Access (Shown only on Login/Payment Screen per Image 2) */}
-          <div
-            data-testid="limited-seat-badge"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#F5A623] text-slate-950 text-xs sm:text-sm font-extrabold shadow-md"
-          >
-            <Hourglass className="w-4 h-4 text-amber-950 shrink-0" />
-            <span>
-              Limited Seat Access: Seats Remaining out of 10,000
-            </span>
-          </div>
-
           {/* Headline with Warm Gold Highlight */}
           <h3 className="text-2xl sm:text-4xl font-extrabold leading-tight tracking-tight">
             Unlock <span className="text-[#F5A623]">Complete</span> Exam
@@ -333,7 +321,7 @@ export const StudentSignInScreen: React.FC<StudentSignInScreenProps> = ({
                   <Check className="w-3.5 h-3.5 stroke-[3]" />
                 </span>
                 <span className="leading-snug">
-                  Previous Years Prelims &amp; Mains Questions
+                  Previous Years Prelims &amp; Mains Questions And Answer
                 </span>
               </li>
               <li className="flex items-start gap-3">
@@ -613,12 +601,6 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
       {/* RIGHT PANEL: Royal Navy Active Scannable ₹100 Google Pay / UPI QR Showcase */}
       <div className="lg:col-span-6 bg-gradient-to-br from-[#0F1B2E] via-[#13223A] to-[#0B1526] text-white p-6 sm:p-10 flex flex-col justify-between">
         <div className="space-y-5">
-          {/* Top Amber Pill Badge */}
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#F5A623] text-slate-950 text-xs sm:text-sm font-extrabold shadow-md">
-            <Hourglass className="w-4 h-4 text-amber-950 shrink-0" />
-            <span>Limited Seat Access: Seats Remaining out of 10,000</span>
-          </div>
-
           <h3 className="text-2xl sm:text-3xl font-extrabold leading-tight">
             Scan &amp; Pay <span className="text-[#F5A623]">₹100</span> via
             Google Pay / UPI

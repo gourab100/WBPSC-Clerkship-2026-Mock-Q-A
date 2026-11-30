@@ -138,7 +138,7 @@ export const AdminOptionModal: React.FC<AdminOptionModalProps> = ({
   const handleSaveUpiSettings = (e: React.FormEvent) => {
     e.preventDefault();
     onUpdateUpiSettings({
-      upiId: upiIdInput.trim() || 'gourab.saheb100@okaxis',
+      upiId: upiIdInput.trim() || 'wbpscclerkship@upi',
       payeeName: payeeNameInput.trim() || 'WBPSC Clerkship Archive',
       qrCodeDataUrl: qrPreviewUrl,
     });
@@ -489,7 +489,7 @@ export const AdminOptionModal: React.FC<AdminOptionModalProps> = ({
                     data-testid="admin-email-input"
                     value={adminEmailInput}
                     onChange={(e) => setAdminEmailInput(e.target.value)}
-                    placeholder="Gourab.saheb100@gmail.com"
+                    placeholder="Enter authorized admin email"
                     className="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:bg-white focus:border-sky-600"
                   />
                 </div>
@@ -584,7 +584,7 @@ export const AdminOptionModal: React.FC<AdminOptionModalProps> = ({
                       data-testid="admin-upi-id-input"
                       value={upiIdInput}
                       onChange={(e) => setUpiIdInput(e.target.value)}
-                      placeholder="e.g. gourab.saheb100@okaxis"
+                      placeholder="e.g. wbpscclerkship@upi"
                       className="w-full px-3 py-2 text-xs font-mono-tabular bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-sky-600"
                     />
                   </div>
@@ -623,7 +623,7 @@ export const AdminOptionModal: React.FC<AdminOptionModalProps> = ({
                         onClick={() => {
                           setQrPreviewUrl('');
                           onUpdateUpiSettings({
-                            upiId: upiIdInput.trim() || 'gourab.saheb100@okaxis',
+                            upiId: upiIdInput.trim() || 'wbpscclerkship@upi',
                             payeeName: payeeNameInput.trim() || 'WBPSC Clerkship Archive',
                             qrCodeDataUrl: '',
                           });

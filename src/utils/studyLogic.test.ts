@@ -210,12 +210,12 @@ test('calculateExamScore applies +1 for correct and -0.25 negative marking for i
   assert.equal(score.netScore, 0.75);
 });
 
-test('500-question CBT Mock Test Pool has 500 solved questions grouped into 5 sequential 100-question Mock Tests (99 MCQs + 1 Mains each)', () => {
-  assert.equal(ALL_RAW_MOCK_500.length, 500);
-  assert.equal(INITIAL_MOCK_QUESTIONS.length, 500);
+test('1000-question CBT Mock Test Pool has 1000 solved questions grouped into 10 sequential 100-question Mock Tests (99 MCQs + 1 Mains each)', () => {
+  assert.equal(ALL_RAW_MOCK_500.length, 1000);
+  assert.equal(INITIAL_MOCK_QUESTIONS.length, 1000);
 
-  // Verify sequential question numbering Q1..Q500
-  for (let i = 0; i < 500; i++) {
+  // Verify sequential question numbering Q1..Q1000
+  for (let i = 0; i < 1000; i++) {
     assert.equal(
       ALL_RAW_MOCK_500[i].qNum,
       i + 1,
@@ -227,9 +227,9 @@ test('500-question CBT Mock Test Pool has 500 solved questions grouped into 5 se
   assert.equal(allQuestions.length, 524);
 
   const mockTests = buildMockTestsFromPool(INITIAL_MOCK_QUESTIONS);
-  assert.equal(mockTests.length, 5);
+  assert.equal(mockTests.length, 10);
 
-  for (let t = 0; t < 5; t++) {
+  for (let t = 0; t < 10; t++) {
     const testDef = mockTests[t];
     assert.equal(testDef.testNumber, t + 1);
     assert.equal(testDef.title, `Mock Test ${t + 1}`);
@@ -268,12 +268,25 @@ test('500-question CBT Mock Test Pool has 500 solved questions grouped into 5 se
       `Mock Test ${t + 1} Q100 must have a complete Mains Descriptive Model Answer`
     );
   }
-
-  // Verify uploading another 500 questions automatically creates Mock Test 6 through Mock Test 10
-  const expanded1000 = [...INITIAL_MOCK_QUESTIONS, ...INITIAL_MOCK_QUESTIONS];
-  const tenTests = buildMockTestsFromPool(expanded1000);
-  assert.equal(tenTests.length, 10);
-  assert.equal(tenTests[5].title, 'Mock Test 6');
-  assert.equal(tenTests[9].title, 'Mock Test 10');
 });
+
+test('all 1000 Mock Test questions, options, and explanations use clean Unicode math symbols with zero raw LaTeX ($ or \\ or ^)', () => {
+  for (const item of ALL_RAW_MOCK_500) {
+    const textsToInspect = [
+      item.q,
+      ...(item.opts || []),
+      item.exp,
+      item.latex || '',
+    ];
+
+    for (const text of textsToInspect) {
+      assert.equal(
+        /[\$\\]|\^|\\frac|\\sqrt|\\times|\\text|sqrt\(/.test(text),
+        false,
+        `Mock Question Q${item.qNum} contains raw LaTeX or unformatted math syntax: "${text}"`
+      );
+    }
+  }
+});
+
 

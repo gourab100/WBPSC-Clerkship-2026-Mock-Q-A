@@ -11,6 +11,7 @@ import {
   Play,
   RotateCcw,
   Send,
+  Sparkles,
   Trophy,
   Unlock,
   XCircle,
@@ -21,13 +22,21 @@ import {
   MockTestAttemptRecord,
   MockTestDefinition,
 } from '../data/mock500Part2';
-import { MathBlock } from './MathBlock';
+function sanitizeMockDisplayText(raw: string): string {
+  if (!raw) return '';
+  let s = raw.replace(/\$/g, '');
+  s = s.replace(/\\text\{([^}]*)\}/g, '$1');
+  s = s.replace(/\\times/g, '×');
+  s = s.replace(/\\div/g, '÷');
+  s = s.replace(/\\Rightarrow|\\implies/g, '⇒');
+  s = s.replace(/\\sqrt\{([^{}]*)\}/g, '√($1)');
+  s = s.replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, '($1 / $2)');
+  return s;
+}
 
 const LatexText: React.FC<{ text: string }> = ({ text }) => {
-  if (text.startsWith('$') && text.endsWith('$') && text.length > 2) {
-    return <MathBlock latex={text.slice(1, -1)} displayMode={false} />;
-  }
-  const parts = text.split(/(\[[^\]]+\])/g);
+  const cleaned = sanitizeMockDisplayText(text);
+  const parts = cleaned.split(/(\[[^\]]+\])/g);
   return (
     <>
       {parts.map((part, idx) => {
@@ -1320,7 +1329,7 @@ export const MockCbtExamView: React.FC<MockCbtExamViewProps> = ({
                                 <LatexText text={step.explanation} />
                                 {step.formulaLatex && (
                                   <div className="mt-1 font-mono text-xs text-emerald-900 bg-white/80 px-2.5 py-1 rounded border border-emerald-200 inline-block">
-                                    <LatexText text={`$${step.formulaLatex}$`} />
+                                    <LatexText text={step.formulaLatex} />
                                   </div>
                                 )}
                               </div>
@@ -1371,6 +1380,8 @@ export const MockCbtExamView: React.FC<MockCbtExamViewProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {mockTests.map((test) => {
           const isFreeTest = test.testNumber === 1;
+          const isVipSuggestive =
+            test.testNumber === 9 || test.testNumber === 10;
           const isLockedByPaywall =
             !hasFullAccess && !isAdminBypassActive && test.testNumber > 1;
           const unlocked = isTestUnlocked(test.testNumber);
@@ -1389,7 +1400,13 @@ export const MockCbtExamView: React.FC<MockCbtExamViewProps> = ({
                 }
               }}
               className={`rounded-3xl border-2 p-5 sm:p-6 flex flex-col justify-between transition-all ${
-                unlocked
+                isVipSuggestive
+                  ? unlocked
+                    ? 'border-amber-400 bg-gradient-to-br from-amber-50/70 via-white to-amber-50/40 shadow-[0_0_24px_rgba(245,166,35,0.22)] hover:border-amber-500'
+                    : isLockedByPaywall
+                    ? 'border-amber-400/90 bg-gradient-to-br from-amber-50/60 via-white to-amber-50/30 shadow-[0_0_20px_rgba(245,166,35,0.18)] hover:border-amber-500 cursor-pointer'
+                    : 'border-amber-300/80 bg-gradient-to-br from-amber-50/40 via-slate-50 to-amber-50/20 shadow-[0_0_16px_rgba(245,166,35,0.14)] opacity-95'
+                  : unlocked
                   ? 'border-slate-200 bg-white shadow-sm hover:border-[#0B1528]'
                   : isLockedByPaywall
                   ? 'border-slate-200/80 bg-white/90 hover:border-amber-400 cursor-pointer'
@@ -1398,7 +1415,7 @@ export const MockCbtExamView: React.FC<MockCbtExamViewProps> = ({
             >
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="px-3 py-1 rounded-xl bg-[#0B1528] text-amber-300 font-extrabold text-xs">
                       Q1 to Q{test.questions.length}
                     </span>
@@ -1408,6 +1425,15 @@ export const MockCbtExamView: React.FC<MockCbtExamViewProps> = ({
                         className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-extrabold tracking-wide shadow-2xs"
                       >
                         FREE
+                      </span>
+                    )}
+                    {isVipSuggestive && (
+                      <span
+                        data-testid={`mock-test-${test.testNumber}-vip-badge`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-400 text-slate-950 text-[11px] font-black tracking-wide shadow-xs border border-amber-600/30"
+                      >
+                        <Sparkles className="w-3 h-3 text-slate-950" />
+                        2026 SUGGESTIVE • VIP
                       </span>
                     )}
                   </div>
@@ -1500,7 +1526,7 @@ export const MockCbtExamView: React.FC<MockCbtExamViewProps> = ({
                     className="w-full py-2.5 px-4 rounded-xl bg-[#F5A623] hover:bg-[#E09112] text-slate-950 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
                   >
                     <Lock className="w-3.5 h-3.5" />
-                    Unlock {test.title} (₹100)
+                    Unlock {test.title}
                   </button>
                 ) : (
                   <button

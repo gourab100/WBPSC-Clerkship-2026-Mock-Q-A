@@ -58,7 +58,7 @@ import {
   MockTestAttemptRecord,
 } from './data/mock500Part2';
 import { MockCbtExamView } from './components/MockCbtExamView';
-import { FloatingSupportChat } from './components/FloatingSupportChat';
+import { LegalComplianceFooter } from './components/LegalComplianceFooter';
 
 // Active v2 Storage Keys (purges all legacy v1 / sticky admin / cached test keys)
 const STORAGE_SCHEMA_VERSION_KEY = 'wbpsc_portal_schema_v2';
@@ -281,8 +281,12 @@ export default function App() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed && typeof parsed === 'object') {
+          const rawUpi = parsed.upiId || 'wbpscclerkship@upi';
           return {
-            upiId: parsed.upiId || 'gourab.saheb100@okaxis',
+            upiId:
+              rawUpi === 'gourab.saheb100@okaxis'
+                ? 'wbpscclerkship@upi'
+                : rawUpi,
             payeeName: parsed.payeeName || 'WBPSC Clerkship Archive',
             qrCodeDataUrl: parsed.qrCodeDataUrl || '',
           };
@@ -292,7 +296,7 @@ export default function App() {
       // Ignore storage errors
     }
     return {
-      upiId: 'gourab.saheb100@okaxis',
+      upiId: 'wbpscclerkship@upi',
       payeeName: 'WBPSC Clerkship Archive',
       qrCodeDataUrl: '',
     };
@@ -734,13 +738,13 @@ export default function App() {
   const handleAuthenticateAdmin = () => {
     setAdminPreviewFreeMode(false);
     setUserEmail(ADMIN_EMAIL);
-    setUserName('Gourab Saheb (Admin)');
+    setUserName('Portal Administrator');
     setPrimarySectionTab('pyq-archive');
     setActivePaperId('all');
     setViewMode('questions');
     try {
       localStorage.setItem(STORAGE_USER_EMAIL_KEY, ADMIN_EMAIL);
-      localStorage.setItem(STORAGE_USER_NAME_KEY, 'Gourab Saheb (Admin)');
+      localStorage.setItem(STORAGE_USER_NAME_KEY, 'Portal Administrator');
     } catch {
       // Ignore storage error
     }
@@ -2057,23 +2061,9 @@ export default function App() {
           )}
         </main>
 
-        {/* Quiet Footer */}
-        <footer className="mt-12 border-t border-slate-200/80 bg-white/80 py-4 px-4 sm:px-8 text-xs text-slate-500">
-          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
-            <span>WBPSC Clerkship 2026 Preparation Portal</span>
-            <span>Previous Year Questions &amp; Sequential Mock Tests</span>
-          </div>
-        </footer>
+        {/* Legal & Compliance Footer (Terms, Privacy, Refund & Cancellation, Contact Us) */}
+        <LegalComplianceFooter />
       </div>
-
-      {/* Persistent Floating Bottom-Right "AI Help & Payment Support" Chat Bubble (Matches Image 1) */}
-      <FloatingSupportChat
-        isUnlocked={isUnlocked}
-        isLoggedIn={isLoggedIn}
-        userEmail={displayAccountEmail}
-        upiId={upiSettings.upiId}
-        onTriggerSignInOrPayment={handleTriggerUnlockFlow}
-      />
 
       {/* PDF Viewer Modal */}
       <PdfReferenceModal

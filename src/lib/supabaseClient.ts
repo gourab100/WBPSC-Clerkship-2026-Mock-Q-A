@@ -36,17 +36,17 @@ export async function ensureAndFetchStudentRow(user: {
 
   const { data: existingRow, error: selectError } = await supabase
     .from('students')
-    .select('id, email, is_paid, is_admin, payment_status')
+    .select('is_paid, is_admin')
     .eq('id', user.id)
     .maybeSingle();
 
   if (!selectError && existingRow) {
     return {
-      id: existingRow.id,
-      email: existingRow.email || cleanEmail,
+      id: user.id,
+      email: cleanEmail,
       is_paid: Boolean(existingRow.is_paid),
       is_admin: Boolean(existingRow.is_admin),
-      payment_status: existingRow.payment_status || 'unpaid',
+      payment_status: existingRow.is_paid ? 'paid' : 'unpaid',
     };
   }
 
@@ -61,16 +61,16 @@ export async function ensureAndFetchStudentRow(user: {
   const { data: insertedRow, error: insertError } = await supabase
     .from('students')
     .insert([newRow])
-    .select('id, email, is_paid, is_admin, payment_status')
+    .select('is_paid, is_admin')
     .maybeSingle();
 
   if (!insertError && insertedRow) {
     return {
-      id: insertedRow.id,
-      email: insertedRow.email || cleanEmail,
+      id: user.id,
+      email: cleanEmail,
       is_paid: Boolean(insertedRow.is_paid),
       is_admin: Boolean(insertedRow.is_admin),
-      payment_status: insertedRow.payment_status || 'unpaid',
+      payment_status: insertedRow.is_paid ? 'paid' : 'unpaid',
     };
   }
 

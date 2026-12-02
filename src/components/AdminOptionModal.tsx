@@ -516,7 +516,7 @@ export const AdminOptionModal: React.FC<AdminOptionModalProps> = ({
                   ) : (
                     <>
                       <Unlock className="w-3.5 h-3.5" />
-                      <span>Verify 4-Digit Passcode</span>
+                      <span>Verify Admin PIN</span>
                     </>
                   )}
                 </button>

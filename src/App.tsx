@@ -95,7 +95,7 @@ const LEGACY_KEYS_TO_PURGE = [
   'wbpsc_utr_submissions_v1',
 ];
 
-const SESSION_ADMIN_VERIFIED_KEY = 'admin_verified';
+const SESSION_ADMIN_VERIFIED_KEY = 'wpesa_admin_verified';
 
 function purgeLegacyAndUnverifiedBrowserStorage(): void {
   try {
@@ -851,6 +851,7 @@ export default function App() {
       // Ignore storage error
     }
     setIsAdminPinVerified(true);
+    setAdminModalOpen(false);
     setAdminPreviewFreeMode(false);
     setPrimarySectionTab('pyq-archive');
     setActivePaperId('all');
@@ -1419,8 +1420,8 @@ export default function App() {
               </div>
             )}
 
-            {/* Admin Controls in Sidebar — Appears ONLY when public.students.is_admin === true */}
-            {isAdminUser && (
+            {/* Private Admin Controls in Sidebar — Appears ONLY when public.students.is_admin === true AND verified */}
+            {isAdminAuthenticated && (
               <div className="pt-3 mt-3 border-t border-white/10">
                 <button
                   type="button"
@@ -1429,11 +1430,7 @@ export default function App() {
                   className="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-300 hover:bg-amber-500/30 text-xs font-extrabold transition-colors cursor-pointer"
                 >
                   <Settings className="w-4 h-4 shrink-0" />
-                  <span>
-                    {isAdminAuthenticated
-                      ? 'Admin Control Panel'
-                      : 'Verify 4-Digit Admin PIN'}
-                  </span>
+                  <span>Admin Control Panel</span>
                 </button>
               </div>
             )}
@@ -1465,7 +1462,7 @@ export default function App() {
           )}
           <div className="flex items-center justify-between text-[11px] text-slate-400 px-1">
             <span>WBPSC Clerkship 2026</span>
-            {isAdminUser && (
+            {isAdminAuthenticated && (
               <button
                 type="button"
                 data-testid="top-nav-option-btn"
@@ -1491,7 +1488,7 @@ export default function App() {
             {topHeaderPageTitle}
           </h1>
 
-          {/* Right: "[ English | বাংলা ]" Pill Toggle + "Sign in with Google" / Profile Menu */}
+          {/* Right: "[ English | বাংলা ]" Pill Toggle + Subtle "Admin PIN" Button + "Sign in with Google" / Profile Menu */}
           <div className="relative flex items-center gap-2.5 shrink-0">
             <button
               type="button"
@@ -1505,6 +1502,19 @@ export default function App() {
             >
               <span>[ English | বাংলা ]</span>
             </button>
+
+            {/* Subtle "Admin PIN" button in top user profile bar (visible ONLY when is_admin === true and not yet verified) */}
+            {isAdminUser && !isAdminAuthenticated && (
+              <button
+                type="button"
+                data-testid="top-bar-admin-pin-btn"
+                onClick={() => setAdminModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold bg-[#162238] text-amber-300 border border-amber-400/40 hover:bg-[#1E2E4A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Lock className="w-3 h-3 text-amber-400" />
+                <span>Admin PIN</span>
+              </button>
+            )}
 
             {!isLoggedIn ? (
               <button
@@ -1621,7 +1631,7 @@ export default function App() {
                       >
                         {isAdminAuthenticated
                           ? 'Open Admin Option Panel'
-                          : 'Enter 4-Digit Admin Passcode'}
+                          : 'Admin PIN'}
                       </button>
                     )}
 

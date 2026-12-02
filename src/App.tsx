@@ -59,6 +59,7 @@ import {
 import { MockCbtExamView } from './components/MockCbtExamView';
 import { LegalComplianceFooter } from './components/LegalComplianceFooter';
 import {
+  DIRECT_ADMIN_EMAIL,
   ensureAndFetchStudentRow,
   StudentProfileRow,
   supabase,
@@ -244,21 +245,8 @@ export default function App() {
   const [adminPreviewFreeMode, setAdminPreviewFreeMode] =
     useState<boolean>(false);
 
-  const [userEmail, setUserEmail] = useState<string>(() => {
-    try {
-      return localStorage.getItem(STORAGE_USER_EMAIL_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
-
-  const [userName, setUserName] = useState<string>(() => {
-    try {
-      return localStorage.getItem(STORAGE_USER_NAME_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
+  const [userEmail, setUserEmail] = useState<string>('');
+  const [userName, setUserName] = useState<string>('');
 
   const [paidEmails, setPaidEmails] = useState<string[]>(() => {
     try {
@@ -349,6 +337,8 @@ export default function App() {
       }
 
       const cleanEmail = (authUser.email || '').trim();
+      const isDirectAdminEmail =
+        cleanEmail.toLowerCase() === DIRECT_ADMIN_EMAIL;
       const metaFullName =
         typeof authUser.user_metadata?.full_name === 'string'
           ? authUser.user_metadata.full_name
@@ -358,15 +348,18 @@ export default function App() {
       const resolvedName =
         metaFullName.trim() || cleanEmail.split('@')[0] || 'Candidate';
 
-      if (isMounted) {
+      // Direct Admin Login Bypass: if email is DIRECT_ADMIN_EMAIL, unlock immediately without waiting
+      if (isDirectAdminEmail && isMounted) {
         setUserEmail(cleanEmail);
         setUserName(resolvedName);
-      }
-      try {
-        localStorage.setItem(STORAGE_USER_EMAIL_KEY, cleanEmail);
-        localStorage.setItem(STORAGE_USER_NAME_KEY, resolvedName);
-      } catch {
-        // Ignore storage error
+        setDbStudentProfile({
+          id: authUser.id,
+          email: cleanEmail,
+          is_paid: true,
+          is_admin: true,
+          payment_status: 'paid',
+        });
+        setViewMode('questions');
       }
 
       const studentRow = await ensureAndFetchStudentRow({
@@ -376,22 +369,50 @@ export default function App() {
 
       if (!isMounted) return;
 
-      if (studentRow) {
-        setDbStudentProfile(studentRow);
+      const resolvedRow: StudentProfileRow = studentRow
+        ? {
+            ...studentRow,
+            is_admin: Boolean(studentRow.is_admin) || isDirectAdminEmail,
+            is_paid:
+              Boolean(studentRow.is_paid) ||
+              Boolean(studentRow.is_admin) ||
+              isDirectAdminEmail,
+          }
+        : {
+            id: authUser.id,
+            email: cleanEmail,
+            is_paid: isDirectAdminEmail,
+            is_admin: isDirectAdminEmail,
+            payment_status: isDirectAdminEmail ? 'paid' : 'unpaid',
+          };
 
-        if (studentRow.is_admin || studentRow.is_paid) {
-          setViewMode('questions');
-        } else {
-          setViewMode((prev) => (prev === 'signin' ? 'payment' : prev));
-        }
+      setUserEmail(cleanEmail);
+      setUserName(resolvedName);
+      setDbStudentProfile(resolvedRow);
+
+      try {
+        localStorage.setItem(STORAGE_USER_EMAIL_KEY, cleanEmail);
+        localStorage.setItem(STORAGE_USER_NAME_KEY, resolvedName);
+      } catch {
+        // Ignore storage error
+      }
+
+      if (resolvedRow.is_admin || resolvedRow.is_paid) {
+        setViewMode('questions');
+      } else {
+        // Regular logged-in student with is_paid === false goes straight to PhonePe Checkout Screen
+        setViewMode('payment');
       }
     };
 
     supabase.auth
       .getSession()
       .then(({ data }) => {
-        if (isMounted && data?.session?.user) {
+        if (!isMounted) return;
+        if (data?.session?.user) {
           void syncAuthenticatedStudent(data.session.user);
+        } else {
+          void syncAuthenticatedStudent(null);
         }
       })
       .catch(() => {
@@ -432,18 +453,27 @@ export default function App() {
     }
   }, [isExamInProgress]);
 
-  // Permissions driven directly by public.students row (is_paid & is_admin)
+  // Direct Admin Bypass: check BOTH user.email?.toLowerCase() === 'gourab.saheb100@gmail.com' OR public.students.is_admin === true
   const normalizedUserEmail = userEmail.trim().toLowerCase();
-  const isAdminUser = Boolean(dbStudentProfile?.is_admin);
+  const isAdminUser = Boolean(
+    (normalizedUserEmail && normalizedUserEmail === DIRECT_ADMIN_EMAIL) ||
+      dbStudentProfile?.is_admin === true
+  );
   const isAdminAuthenticated = isAdminUser;
 
   const isPaid =
+    isAdminUser ||
     Boolean(dbStudentProfile?.is_paid) ||
     (Boolean(normalizedUserEmail) && paidEmails.includes(normalizedUserEmail));
 
   // Full access is unlocked automatically when is_admin === true OR is_paid === true
   const isUnlocked =
-    isPaid || (isAdminAuthenticated && !adminPreviewFreeMode);
+    (isAdminAuthenticated && !adminPreviewFreeMode) ||
+    (!isAdminAuthenticated && isPaid);
+
+  // Regular logged-in student with is_admin === false and is_paid === false is strictly routed to PhonePe Checkout
+  const isLoggedInUnpaidStudent =
+    Boolean(normalizedUserEmail) && !isAdminUser && !isPaid;
 
   const currentUserSubmission = useMemo(
     () =>
@@ -687,7 +717,7 @@ export default function App() {
       setExamLockNotice(true);
       return;
     }
-    if (isUnlocked) {
+    if (isAdminUser || isUnlocked) {
       setPrimarySectionTab('pyq-archive');
       setActivePaperId('all');
       setViewMode('questions');
@@ -706,15 +736,20 @@ export default function App() {
    * Strict Sidebar Section Navigation Handler:
    * - While a Mock Test is actively running (`isExamInProgress === true`), lock all sidebar navigation items
    *   and show the "Complete and submit your active Mock Test first." notice.
-   * - 'demo-practice', 'cbt-mock-tests' (with Free Mock Test 1), and 'my-tests' (for Free Mock Test 1 scorecards)
-   *   are accessible to all visitors when no exam is actively running.
-   * - Clicking 'pyq-archive' when `!isUnlocked` immediately blocks access and redirects
-   *   straight to the Split-Screen Google Login & ₹100 QR Payment page.
+   * - If a regular student is signed in with `is_paid === false` (`isLoggedInUnpaidStudent`),
+   *   do NOT allow browsing as a logged-in free user — keep them on the PhonePe Checkout Screen.
+   * - Unauthenticated visitors can browse 'demo-practice', 'cbt-mock-tests' (Free Mock Test 1), and 'my-tests'.
+   * - Clicking 'pyq-archive' when `!isUnlocked` redirects to Google Sign-In.
    */
   const handleNavigateSection = (targetTab: PrimarySectionTab) => {
     setProfileDropdownOpen(false);
     if (isExamInProgress) {
       setExamLockNotice(true);
+      return;
+    }
+    if (isLoggedInUnpaidStudent) {
+      setViewMode('payment');
+      scrollToFeedTop();
       return;
     }
     if (targetTab === 'demo-practice') {
@@ -737,7 +772,7 @@ export default function App() {
     }
 
     // Strict 100% Lock on 'pyq-archive' for Unpaid / Logged-Out Visitors
-    if (!isUnlocked) {
+    if (!isUnlocked && !isAdminUser) {
       if (!userEmail.trim()) {
         setViewMode('signin');
       } else {
@@ -1162,15 +1197,17 @@ export default function App() {
   const displayAccountEmail = userEmail.trim();
   const accountStatusLabel = isUnlocked
     ? 'Full Access Unlocked'
+    : isLoggedInUnpaidStudent
+    ? 'Payment Pending (₹100)'
     : 'Free Preview';
 
   const topHeaderPageTitle =
     isExamInProgress
       ? 'Active CBT Mock Test in Progress (Q1 to Q100)'
-      : viewMode === 'signin'
+      : isLoggedInUnpaidStudent || (!isUnlocked && !isAdminUser && viewMode === 'payment')
+      ? 'PhonePe Payment Gateway Checkout (₹100)'
+      : !isUnlocked && !isAdminUser && viewMode === 'signin'
       ? 'Candidate Sign-In — Unlock Complete Exam Access'
-      : viewMode === 'payment'
-      ? '₹100 Google Pay / UPI QR Verification'
       : primarySectionTab === 'cbt-mock-tests'
       ? 'Computer-Based Mock Tests (Q1 to Q100)'
       : primarySectionTab === 'my-tests'
@@ -1440,7 +1477,7 @@ export default function App() {
               <span>[ English | বাংলা ]</span>
             </button>
 
-            {/* Private "Admin Controls" button in top header bar — visible ONLY when public.students.is_admin === true */}
+            {/* Prominent "Admin Panel" button in top header bar — strictly hidden for all non-admin users */}
             {isAdminUser && (
               <button
                 type="button"
@@ -1449,7 +1486,7 @@ export default function App() {
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-extrabold bg-[#162238] text-amber-300 border border-amber-400/40 hover:bg-[#1E2E4A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Settings className="w-3.5 h-3.5 text-amber-400" />
-                <span>Admin Controls</span>
+                <span>Admin Panel</span>
               </button>
             )}
 
@@ -1543,7 +1580,7 @@ export default function App() {
                       </span>
                     </div>
 
-                    {!isUnlocked && (
+                    {!isUnlocked && !isAdminUser && (
                       <button
                         type="button"
                         onClick={() => {
@@ -1551,9 +1588,9 @@ export default function App() {
                           setViewMode('payment');
                           scrollToFeedTop();
                         }}
-                        className="w-full py-2.5 px-3 rounded-xl bg-[#F5A623] text-slate-950 font-extrabold hover:bg-[#E09112] transition-colors text-center cursor-pointer"
+                        className="w-full py-2.5 px-3 rounded-xl bg-[#5F259F] text-white font-extrabold hover:bg-[#4E1D84] transition-colors text-center cursor-pointer"
                       >
-                        Complete ₹100 Google Pay QR Payment →
+                        Proceed to Pay ₹100 via PhonePe →
                       </button>
                     )}
 
@@ -1566,7 +1603,7 @@ export default function App() {
                         }}
                         className="w-full py-2 px-3 rounded-xl bg-[#162238] text-amber-300 font-bold hover:bg-[#1E2E4A] transition-colors text-center cursor-pointer"
                       >
-                        Admin Controls
+                        Admin Panel
                       </button>
                     )}
 
@@ -1616,8 +1653,21 @@ export default function App() {
           id="top"
           className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-6 sm:py-8"
         >
-          {/* Strict Flow Step 1: Split-Screen Login & Unlock Page (Matches Image 2) */}
-          {!isUnlocked && viewMode === 'signin' ? (
+          {/* Regular logged-in student with is_paid === false is immediately routed to PhonePe Payment Gateway Checkout Screen */}
+          {isLoggedInUnpaidStudent ? (
+            <div id="question-feed-top">
+              <UpiQrPaymentScreen
+                totalQuestions={dynamicQuestions.length}
+                userEmail={userEmail}
+                userName={userName}
+                upiSettings={upiSettings}
+                existingSubmission={currentUserSubmission}
+                onSubmitUtrVerification={handleSubmitUtrVerification}
+                onReturnToFreePreview={handleSignOut}
+              />
+            </div>
+          ) : !isUnlocked && !isAdminUser && (viewMode === 'signin' || viewMode === 'payment') ? (
+            /* Unauthenticated Visitor Google Sign-In Screen */
             <div id="question-feed-top">
               <StudentSignInScreen
                 totalQuestions={dynamicQuestions.length}
@@ -1626,32 +1676,6 @@ export default function App() {
                   setViewMode('questions');
                 }}
               />
-            </div>
-          ) : !isUnlocked && viewMode === 'payment' ? (
-            /* Strict Flow Step 2: Split-Screen ₹100 Google Pay QR Payment Page */
-            <div id="question-feed-top">
-              {!userEmail.trim() ? (
-                <StudentSignInScreen
-                  totalQuestions={dynamicQuestions.length}
-                  onReturnToFreePreview={() => {
-                    setPrimarySectionTab('demo-practice');
-                    setViewMode('questions');
-                  }}
-                />
-              ) : (
-                <UpiQrPaymentScreen
-                  totalQuestions={dynamicQuestions.length}
-                  userEmail={userEmail}
-                  userName={userName}
-                  upiSettings={upiSettings}
-                  existingSubmission={currentUserSubmission}
-                  onSubmitUtrVerification={handleSubmitUtrVerification}
-                  onReturnToFreePreview={() => {
-                    setPrimarySectionTab('demo-practice');
-                    setViewMode('questions');
-                  }}
-                />
-              )}
             </div>
           ) : primarySectionTab === 'cbt-mock-tests' ||
             primarySectionTab === 'my-tests' ? (

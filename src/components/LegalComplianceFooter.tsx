@@ -14,11 +14,7 @@ import {
 
 export type LegalPolicyKey = 'terms' | 'privacy' | 'refund' | 'contact';
 
-/**
- * Dedicated public support email for Payment Gateway compliance & student support.
- * Easy to update to a custom .in domain email later without exposing personal Gmail.
- */
-export const SUPPORT_EMAIL = 'wbpscclerkship.help@gmail.com';
+export const SUPPORT_EMAIL = 'support@wbpscexam.in';
 
 export const LegalComplianceFooter: React.FC = () => {
   const [activePolicy, setActivePolicy] = useState<LegalPolicyKey | null>(null);

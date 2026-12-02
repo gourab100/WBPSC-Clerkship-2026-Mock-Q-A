@@ -2,14 +2,15 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Check,
-  CheckCircle2,
-  Copy,
   Loader2,
   Lock,
-  QrCode,
   ShieldCheck,
 } from 'lucide-react';
-import { checkIsBatchFullRpc, supabase } from '../lib/supabaseClient';
+import {
+  checkIsBatchFullRpc,
+  SUPABASE_URL,
+  supabase,
+} from '../lib/supabaseClient';
 
 export interface UpiPaymentSettings {
   upiId: string;
@@ -380,33 +381,27 @@ export const StudentSignInScreen: React.FC<StudentSignInScreenProps> = ({
 };
 
 /* ============================================================================
-   3. STEP 2 OF STRICT FLOW — SPLIT-SCREEN ₹100 GOOGLE PAY QR & 12-DIGIT UTR PAGE
+   3. STEP 2 OF STRICT FLOW — DEDICATED PHONEPE PAYMENT GATEWAY CHECKOUT SCREEN
+      (Zero static QR image & Zero manual 12-digit UTR input box)
    ============================================================================ */
 interface UpiQrPaymentScreenProps {
   totalQuestions: number;
   userEmail: string;
-  userName: string;
-  upiSettings: UpiPaymentSettings;
+  userName?: string;
+  upiSettings?: UpiPaymentSettings;
   existingSubmission?: UtrSubmissionRecord | null;
-  onSubmitUtrVerification: (utrNumber: string) => void;
-  onReturnToFreePreview: () => void;
+  onSubmitUtrVerification?: (utrNumber: string) => void;
+  onReturnToFreePreview: () => void | Promise<void>;
 }
 
 export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
   userEmail,
-  userName,
-  upiSettings,
-  existingSubmission,
-  onSubmitUtrVerification,
   onReturnToFreePreview,
 }) => {
-  const [utrInput, setUtrInput] = useState(existingSubmission?.utrNumber || '');
-  const [copiedUpi, setCopiedUpi] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [isBatchFull, setIsBatchFull] = useState(false);
-  const [isCheckingSeats, setIsCheckingSeats] = useState(false);
-  const [submittedRecord, setSubmittedRecord] =
-    useState<UtrSubmissionRecord | null>(existingSubmission || null);
+  const [isProcessingPayment, setIsProcessingPayment] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
 
   // Silent 10,000-seat cap check via supabase.rpc('get_paid_seats_count')
   useEffect(() => {
@@ -421,95 +416,166 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
     };
   }, []);
 
-  const handleCopyUpiId = async () => {
+  const handleProceedToPhonePe = async () => {
+    setErrorMsg('');
+    setIsProcessingPayment(true);
     try {
-      await navigator.clipboard.writeText(upiSettings.upiId);
-      setCopiedUpi(true);
-      setTimeout(() => setCopiedUpi(false), 2000);
-    } catch {
-      setCopiedUpi(true);
-      setTimeout(() => setCopiedUpi(false), 2000);
+      const fullNow = await checkIsBatchFullRpc();
+      if (fullNow || isBatchFull) {
+        setIsBatchFull(true);
+        setErrorMsg(
+          'Registrations for this batch are currently full. No new payments are being accepted at this time.'
+        );
+        setIsProcessingPayment(false);
+        return;
+      }
+
+      const { data: sessionData, error: sessionError } =
+        await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+
+      if (sessionError || !accessToken) {
+        throw new Error(
+          'Your Google sign-in session has expired. Please sign in again to continue.'
+        );
+      }
+
+      const response = await fetch(
+        `${SUPABASE_URL}/functions/v1/phonepe-initiate`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({
+            email: userEmail,
+            amount: 100,
+            redirectUrl: window.location.origin,
+          }),
+        }
+      );
+
+      let payload: Record<string, unknown> = {};
+      try {
+        payload = (await response.json()) as Record<string, unknown>;
+      } catch {
+        // Ignore JSON parse error on non-JSON response
+      }
+
+      if (!response.ok) {
+        const serverErr =
+          typeof payload.error === 'string'
+            ? payload.error
+            : typeof payload.message === 'string'
+            ? payload.message
+            : 'Unable to initiate PhonePe checkout. Please try again.';
+        throw new Error(serverErr);
+      }
+
+      const nestedData =
+        payload.data && typeof payload.data === 'object'
+          ? (payload.data as Record<string, unknown>)
+          : null;
+      const instrumentResponse =
+        nestedData?.instrumentResponse &&
+        typeof nestedData.instrumentResponse === 'object'
+          ? (nestedData.instrumentResponse as Record<string, unknown>)
+          : null;
+      const redirectInfo =
+        instrumentResponse?.redirectInfo &&
+        typeof instrumentResponse.redirectInfo === 'object'
+          ? (instrumentResponse.redirectInfo as Record<string, unknown>)
+          : null;
+
+      const checkoutUrl =
+        (typeof payload.url === 'string' && payload.url) ||
+        (typeof payload.redirectUrl === 'string' && payload.redirectUrl) ||
+        (typeof payload.checkoutUrl === 'string' && payload.checkoutUrl) ||
+        (typeof payload.paymentUrl === 'string' && payload.paymentUrl) ||
+        (typeof nestedData?.url === 'string' && nestedData.url) ||
+        (typeof nestedData?.redirectUrl === 'string' &&
+          nestedData.redirectUrl) ||
+        (typeof redirectInfo?.url === 'string' && redirectInfo.url) ||
+        '';
+
+      if (!checkoutUrl) {
+        throw new Error(
+          'PhonePe checkout URL was not returned by the payment server. Please try again shortly.'
+        );
+      }
+
+      window.location.assign(checkoutUrl);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Could not connect to PhonePe Payment Gateway. Please try again.'
+      );
+      setIsProcessingPayment(false);
     }
   };
 
-  const handleUtrSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg('');
-
-    setIsCheckingSeats(true);
-    const fullNow = await checkIsBatchFullRpc();
-    setIsCheckingSeats(false);
-
-    if (fullNow || isBatchFull) {
-      setIsBatchFull(true);
-      setErrorMsg(
-        'Registrations for this batch are currently full. No new payments are being accepted at this time.'
-      );
-      return;
+  const handleCancelAndReturnToFreeDemo = async () => {
+    setIsCancelling(true);
+    try {
+      await onReturnToFreePreview();
+    } finally {
+      setIsCancelling(false);
     }
-
-    const digitsOnly = utrInput.replace(/\s+/g, '');
-    if (!/^\d{12}$/.test(digitsOnly)) {
-      setErrorMsg(
-        'Please enter a valid 12-digit numeric UPI Transaction / UTR ID (e.g. 432189765432).'
-      );
-      return;
-    }
-
-    onSubmitUtrVerification(digitsOnly);
-    setSubmittedRecord({
-      email: userEmail,
-      name: userName,
-      utrNumber: digitsOnly,
-      submittedAt: new Date().toLocaleString(),
-      status: 'pending_verification',
-    });
   };
 
   return (
     <section
-      data-testid="qr-payment-screen"
+      data-testid="phonepe-checkout-screen"
       className="rounded-3xl overflow-hidden shadow-xl border border-slate-200/90 grid grid-cols-1 lg:grid-cols-12 min-h-[560px]"
     >
-      {/* LEFT PANEL: Soft Off-White Canvas with Crisp White UTR Verification Card */}
+      {/* LEFT PANEL: Soft Off-White Canvas with Dedicated PhonePe Checkout Card */}
       <div className="lg:col-span-6 bg-[#EBEEF3] p-6 sm:p-10 flex flex-col items-center justify-center">
-        <div className="w-full max-w-md bg-white rounded-3xl p-6 sm:p-8 shadow-lg border border-slate-100 space-y-5">
+        <div className="w-full max-w-md bg-white rounded-3xl p-6 sm:p-8 shadow-lg border border-slate-100 space-y-6">
+          {/* Signed-in Google Account Header */}
           <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
-                <QrCode className="w-5 h-5" />
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
+                <GoogleGLogo className="w-5 h-5" />
               </div>
-              <div>
-                <div className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-                  Google Account Linked
+              <div className="min-w-0">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                  Signed-In Google Account
                 </div>
-                <div className="text-sm font-extrabold text-[#0B192C] truncate max-w-[210px]">
+                <div
+                  data-testid="checkout-user-email"
+                  className="text-sm font-extrabold text-[#0B192C] truncate"
+                >
                   {userEmail}
                 </div>
               </div>
             </div>
-            <span className="px-3 py-1 rounded-full bg-[#0B192C] text-[#F5A623] font-extrabold text-sm">
+            <span className="px-3 py-1 rounded-full bg-[#0B192C] text-[#F5A623] font-extrabold text-sm shrink-0">
               ₹100
             </span>
           </div>
 
-          <div className="space-y-1.5">
-            <h2 className="text-xl sm:text-2xl font-extrabold text-[#0B192C] tracking-tight">
-              Verify Your ₹100 Google Pay / UPI Payment
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              1. Scan the QR code on the right with{' '}
-              <strong className="text-slate-900">
-                Google Pay, PhonePe, or Paytm
-              </strong>{' '}
-              and pay <strong className="text-slate-900">₹100</strong>.
-              <br />
-              2. Enter your{' '}
-              <strong className="text-slate-900">
-                12-digit UPI Transaction / UTR ID
-              </strong>{' '}
-              below to activate lifetime access.
-            </p>
+          {/* Order Summary Box */}
+          <div className="space-y-2.5">
+            <div className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+              Order Summary
+            </div>
+            <div
+              data-testid="phonepe-order-summary"
+              className="p-4 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-2"
+            >
+              <p className="text-sm sm:text-base font-extrabold text-[#0B192C] leading-snug">
+                WBPSC Clerkship 2026 Complete Prep Portal (All PYQs + Mock Tests
+                1–10) — ₹100 One-Time Payment
+              </p>
+              <div className="flex items-center justify-between pt-2 border-t border-slate-200/80 text-xs font-bold text-slate-600">
+                <span>Total Amount Payable</span>
+                <span className="text-base font-extrabold text-[#0B192C]">
+                  ₹100.00
+                </span>
+              </div>
+            </div>
           </div>
 
           {isBatchFull && (
@@ -529,239 +595,110 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
           )}
 
           {errorMsg && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800">
+            <div
+              data-testid="phonepe-checkout-error"
+              className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800"
+            >
               {errorMsg}
             </div>
           )}
 
-          {submittedRecord && (
-            <div
-              data-testid="payment-confirmation-msg"
-              className="p-4 rounded-2xl bg-emerald-50 border border-emerald-300 space-y-1.5"
-            >
-              <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold text-emerald-950">
-                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                <span>
-                  Payment received! Your account will be unlocked shortly after
-                  verification
-                </span>
-              </div>
-              <div className="text-xs text-emerald-900 font-mono-tabular space-y-0.5 pt-1">
-                <div>Google Email: {submittedRecord.email}</div>
-                <div>12-Digit UTR: {submittedRecord.utrNumber}</div>
-              </div>
-            </div>
-          )}
-
-          <form onSubmit={handleUtrSubmit} className="space-y-4">
-            <div>
-              <label
-                htmlFor="utr-number-input"
-                className="block text-xs font-bold text-slate-800 mb-1.5"
-              >
-                12-Digit UPI Transaction ID (UTR)
-              </label>
-              <input
-                id="utr-number-input"
-                type="text"
-                inputMode="numeric"
-                maxLength={12}
-                disabled={isBatchFull || isCheckingSeats}
-                data-testid="utr-input"
-                value={utrInput}
-                onChange={(e) =>
-                  setUtrInput(e.target.value.replace(/[^\d]/g, ''))
-                }
-                placeholder="Enter 12-digit UTR (e.g. 432189765432)"
-                className="w-full px-4 py-3 text-sm font-mono-tabular bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:bg-white focus:border-[#0B192C] disabled:opacity-60"
-              />
-              <span className="block text-[11px] text-slate-500 mt-1">
-                Digits entered: {utrInput.length} / 12
-              </span>
-            </div>
-
+          {/* Primary & Secondary Action Buttons */}
+          <div className="space-y-3 pt-1">
             <button
-              type="submit"
-              disabled={isBatchFull || isCheckingSeats}
-              data-testid="submit-utr-btn"
-              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[#F5A623] hover:bg-[#E09112] disabled:opacity-60 text-slate-950 text-sm font-extrabold shadow-md transition-colors cursor-pointer"
+              type="button"
+              disabled={isBatchFull || isProcessingPayment || isCancelling}
+              data-testid="proceed-phonepe-btn"
+              onClick={handleProceedToPhonePe}
+              className="w-full inline-flex items-center justify-center gap-2.5 px-6 py-4 rounded-2xl bg-[#5F259F] hover:bg-[#4E1D84] disabled:opacity-60 text-white text-sm sm:text-base font-extrabold shadow-md transition-all cursor-pointer"
             >
-              {isCheckingSeats ? (
+              {isProcessingPayment ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Verifying Seat Availability...</span>
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                  <span>Redirecting to PhonePe Checkout...</span>
                 </>
               ) : (
                 <>
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Submit Payment for Verification</span>
+                  <span className="w-6 h-6 rounded-full bg-white text-[#5F259F] flex items-center justify-center text-xs font-extrabold shrink-0">
+                    पे
+                  </span>
+                  <span>Proceed to Pay ₹100 via PhonePe</span>
                 </>
               )}
             </button>
-          </form>
 
-          <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
             <button
               type="button"
-              onClick={onReturnToFreePreview}
-              className="font-bold text-[#0B192C] hover:underline cursor-pointer"
+              disabled={isProcessingPayment || isCancelling}
+              data-testid="cancel-return-demo-btn"
+              onClick={handleCancelAndReturnToFreeDemo}
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-extrabold border border-slate-200 transition-colors cursor-pointer"
             >
-              ← Back to Free Demo
+              {isCancelling ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Signing Out &amp; Returning...</span>
+                </>
+              ) : (
+                <span>Cancel &amp; Return to Free Demo</span>
+              )}
             </button>
-            <span className="inline-flex items-center gap-1">
-              <Lock className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Permanent Google Link</span>
+          </div>
+
+          <div className="pt-2 border-t border-slate-100 flex items-center justify-center gap-2 text-center text-xs text-slate-500">
+            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>
+              Instant automatic account activation upon PhonePe payment
+              completion.
             </span>
           </div>
         </div>
       </div>
 
-      {/* RIGHT PANEL: Royal Navy Active Scannable ₹100 Google Pay / UPI QR Showcase */}
+      {/* RIGHT PANEL: Royal Navy Complete Portal Benefits Showcase */}
       <div className="lg:col-span-6 bg-gradient-to-br from-[#0F1B2E] via-[#13223A] to-[#0B1526] text-white p-6 sm:p-10 flex flex-col justify-between">
-        <div className="space-y-5">
-          <h3 className="text-2xl sm:text-3xl font-extrabold leading-tight">
-            Scan &amp; Pay <span className="text-[#F5A623]">₹100</span> via
-            Google Pay / UPI
+        <div className="space-y-6">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-amber-400/30 text-amber-300 text-xs font-extrabold">
+            <Lock className="w-3.5 h-3.5" />
+            <span>RBI-Compliant PhonePe Payment Gateway</span>
+          </div>
+
+          <h3 className="text-2xl sm:text-4xl font-extrabold leading-tight tracking-tight">
+            Unlock <span className="text-[#F5A623]">Complete</span> Exam
+            <br />
+            Access for <span className="text-[#F5A623]">₹100 (Lifetime)</span>
           </h3>
 
-          {/* Scannable QR Card + Merchant UPI Copy Box */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-6 items-center pt-1">
-            <div className="sm:col-span-6 flex flex-col items-center">
-              <div
-                data-testid="upi-qr-box"
-                className="w-52 h-52 bg-white rounded-2xl p-3 flex flex-col items-center justify-center shadow-2xl border-2 border-[#F5A623]"
-              >
-                {upiSettings.qrCodeDataUrl ? (
-                  <img
-                    src={upiSettings.qrCodeDataUrl}
-                    alt="WBPSC Clerkship ₹100 UPI QR Code"
-                    className="w-full h-full object-contain rounded"
-                  />
-                ) : (
-                  <div className="w-full h-full flex flex-col items-center justify-center border border-dashed border-slate-300 rounded-xl p-2 space-y-1">
-                    <svg
-                      viewBox="0 0 120 120"
-                      className="w-36 h-36 text-slate-900"
-                      fill="currentColor"
-                      aria-label="UPI QR Code Matrix"
-                    >
-                      <rect x="8" y="8" width="32" height="32" rx="3" />
-                      <rect x="13" y="13" width="22" height="22" fill="white" />
-                      <rect x="18" y="18" width="12" height="12" />
-                      <rect x="80" y="8" width="32" height="32" rx="3" />
-                      <rect x="85" y="13" width="22" height="22" fill="white" />
-                      <rect x="90" y="18" width="12" height="12" />
-                      <rect x="8" y="80" width="32" height="32" rx="3" />
-                      <rect x="13" y="85" width="22" height="22" fill="white" />
-                      <rect x="18" y="90" width="12" height="12" />
-                      <rect x="48" y="12" width="8" height="8" />
-                      <rect x="62" y="12" width="8" height="8" />
-                      <rect x="48" y="26" width="8" height="14" />
-                      <rect x="64" y="28" width="8" height="8" />
-                      <rect x="12" y="48" width="14" height="8" />
-                      <rect x="32" y="48" width="8" height="16" />
-                      <rect x="48" y="48" width="24" height="24" rx="4" />
-                      <text
-                        x="60"
-                        y="64"
-                        textAnchor="middle"
-                        fill="white"
-                        fontSize="11"
-                        fontWeight="bold"
-                      >
-                        ₹100
-                      </text>
-                      <rect x="80" y="48" width="10" height="8" />
-                      <rect x="98" y="48" width="14" height="8" />
-                      <rect x="82" y="64" width="14" height="8" />
-                      <rect x="48" y="82" width="12" height="8" />
-                      <rect x="66" y="82" width="8" height="16" />
-                      <rect x="82" y="82" width="14" height="14" />
-                      <rect x="102" y="82" width="10" height="28" />
-                      <rect x="48" y="98" width="12" height="12" />
-                      <rect x="80" y="102" width="16" height="10" />
-                    </svg>
-                    <span className="text-[10px] font-bold text-slate-600">
-                      Scan to Pay ₹100 · {upiSettings.payeeName}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {/* Supported UPI App Badges */}
-              <div className="flex items-center justify-center gap-2 mt-3">
-                <span className="px-2.5 py-1 rounded-full bg-white text-slate-900 text-xs font-extrabold">
-                  GPay
-                </span>
-                <span className="px-2.5 py-1 rounded-full bg-purple-700 text-white text-xs font-extrabold">
-                  PhonePe
-                </span>
-                <span className="px-2.5 py-1 rounded-full bg-sky-500 text-white text-xs font-extrabold">
-                  Paytm
-                </span>
-              </div>
-            </div>
-
-            {/* Right Sub-Column: Merchant UPI ID & 3-Item Checkmark Benefits */}
-            <div className="sm:col-span-6 space-y-4">
-              <div className="p-3.5 rounded-2xl bg-white/10 border border-white/15 space-y-2">
-                <div className="text-xs text-slate-300">
-                  Merchant Payee:{' '}
-                  <strong className="text-white">{upiSettings.payeeName}</strong>
-                </div>
-                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0B1526] border border-slate-700">
-                  <span
-                    data-testid="merchant-upi-id"
-                    className="text-xs font-mono-tabular font-bold text-amber-300 truncate"
-                  >
-                    {upiSettings.upiId}
-                  </span>
-                  <button
-                    type="button"
-                    data-testid="copy-upi-id-btn"
-                    onClick={handleCopyUpiId}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F5A623] text-slate-950 text-xs font-extrabold hover:bg-[#E09112] transition-colors cursor-pointer shrink-0"
-                  >
-                    {copiedUpi ? (
-                      <>
-                        <Check className="w-3.5 h-3.5" />
-                        <span>Copied!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>Copy</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              <ul className="space-y-2.5 text-xs sm:text-sm font-medium text-slate-200">
-                <li className="flex items-center gap-2.5">
-                  <span className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
-                    <Check className="w-3 h-3 stroke-[3]" />
-                  </span>
-                  <span>Previous Years Prelims &amp; Mains Questions</span>
-                </li>
-                <li className="flex items-center gap-2.5">
-                  <span className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
-                    <Check className="w-3 h-3 stroke-[3]" />
-                  </span>
-                  <span>Full Sequential Mock Test (1,000+ New Questions)</span>
-                </li>
-                <li className="flex items-center gap-2.5">
-                  <span className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
-                    <Check className="w-3 h-3 stroke-[3]" />
-                  </span>
-                  <span>‘My Test’ Saved Scorecards &amp; Full Answer Review</span>
-                </li>
-              </ul>
-            </div>
-          </div>
+          <ul className="space-y-4 text-sm sm:text-base font-medium text-slate-100 pt-2">
+            <li className="flex items-start gap-3">
+              <span className="w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0 mt-0.5">
+                <Check className="w-3.5 h-3.5 stroke-[3]" />
+              </span>
+              <span className="leading-snug">
+                Previous Years Prelims &amp; Mains Questions And Answer
+              </span>
+            </li>
+            <li className="flex items-start gap-3">
+              <span className="w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0 mt-0.5">
+                <Check className="w-3.5 h-3.5 stroke-[3]" />
+              </span>
+              <span className="leading-snug">
+                Full Sequential Mock Test (1,000+ New Questions across Mock
+                Tests 1–10)
+              </span>
+            </li>
+            <li className="flex items-start gap-3">
+              <span className="w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0 mt-0.5">
+                <Check className="w-3.5 h-3.5 stroke-[3]" />
+              </span>
+              <span className="leading-snug">
+                ‘My Test’ Saved Scorecards &amp; Full Step-by-Step Answer Review
+              </span>
+            </li>
+          </ul>
         </div>
 
-        <div className="mt-6 pt-4 border-t border-amber-400/20 text-center text-xs text-slate-300">
+        <div className="mt-8 pt-4 border-t border-amber-400/20 text-center text-xs sm:text-sm text-slate-300">
           One-time ₹100 lifetime unlock permanently tied to{' '}
           <strong className="text-[#F5A623]">{userEmail}</strong>
         </div>
@@ -769,3 +706,4 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
     </section>
   );
 };
+

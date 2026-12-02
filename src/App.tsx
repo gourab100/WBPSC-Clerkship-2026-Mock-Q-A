@@ -44,7 +44,6 @@ import { SidebarPanel } from './components/SidebarPanel';
 import { QuestionCard } from './components/QuestionCard';
 import { PdfReferenceModal } from './components/PdfReferenceModal';
 import {
-  ADMIN_EMAIL,
   CourseOfferCard,
   GoogleGLogo,
   StudentSignInScreen,
@@ -59,6 +58,11 @@ import {
 } from './data/mock500Part2';
 import { MockCbtExamView } from './components/MockCbtExamView';
 import { LegalComplianceFooter } from './components/LegalComplianceFooter';
+import {
+  ensureAndFetchStudentRow,
+  StudentProfileRow,
+  supabase,
+} from './lib/supabaseClient';
 
 // Active v2 Storage Keys (purges all legacy v1 / sticky admin / cached test keys)
 const STORAGE_SCHEMA_VERSION_KEY = 'wbpsc_portal_schema_v2';
@@ -283,10 +287,7 @@ export default function App() {
         if (parsed && typeof parsed === 'object') {
           const rawUpi = parsed.upiId || 'wbpscclerkship@upi';
           return {
-            upiId:
-              rawUpi === 'gourab.saheb100@okaxis'
-                ? 'wbpscclerkship@upi'
-                : rawUpi,
+            upiId: rawUpi,
             payeeName: parsed.payeeName || 'WBPSC Clerkship Archive',
             qrCodeDataUrl: parsed.qrCodeDataUrl || '',
           };
@@ -324,6 +325,110 @@ export default function App() {
   const [isExamInProgress, setIsExamInProgress] = useState<boolean>(false);
   const [examLockNotice, setExamLockNotice] = useState<boolean>(false);
 
+  // Supabase public.students row state & session-scoped 4-digit Admin PIN verification
+  const [dbStudentProfile, setDbStudentProfile] =
+    useState<StudentProfileRow | null>(null);
+  const [isAdminPinVerified, setIsAdminPinVerified] = useState<boolean>(false);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const syncAuthenticatedStudent = async (
+      authUser: {
+        id: string;
+        email?: string | null;
+        user_metadata?: Record<string, unknown>;
+      } | null
+    ) => {
+      if (!authUser) {
+        if (!isMounted) return;
+        setDbStudentProfile(null);
+        setIsAdminPinVerified(false);
+        setUserEmail('');
+        setUserName('');
+        setAdminModalOpen(false);
+        try {
+          localStorage.removeItem(STORAGE_USER_EMAIL_KEY);
+          localStorage.removeItem(STORAGE_USER_NAME_KEY);
+        } catch {
+          // Ignore storage error
+        }
+        return;
+      }
+
+      const cleanEmail = (authUser.email || '').trim();
+      const metaFullName =
+        typeof authUser.user_metadata?.full_name === 'string'
+          ? authUser.user_metadata.full_name
+          : typeof authUser.user_metadata?.name === 'string'
+          ? authUser.user_metadata.name
+          : '';
+      const resolvedName =
+        metaFullName.trim() || cleanEmail.split('@')[0] || 'Candidate';
+
+      if (isMounted) {
+        setUserEmail(cleanEmail);
+        setUserName(resolvedName);
+      }
+      try {
+        localStorage.setItem(STORAGE_USER_EMAIL_KEY, cleanEmail);
+        localStorage.setItem(STORAGE_USER_NAME_KEY, resolvedName);
+      } catch {
+        // Ignore storage error
+      }
+
+      const studentRow = await ensureAndFetchStudentRow({
+        id: authUser.id,
+        email: cleanEmail,
+      });
+
+      if (!isMounted) return;
+
+      if (studentRow) {
+        setDbStudentProfile(studentRow);
+
+        // If public.students has is_admin === true, prompt for the 4-Digit Admin Passcode
+        if (studentRow.is_admin) {
+          setAdminModalOpen(true);
+        } else if (studentRow.is_paid) {
+          setViewMode('questions');
+        } else {
+          setViewMode((prev) => (prev === 'signin' ? 'payment' : prev));
+        }
+      }
+    };
+
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (isMounted && data?.session?.user) {
+          void syncAuthenticatedStudent(data.session.user);
+        }
+      })
+      .catch(() => {
+        // Ignore session fetch errors
+      });
+
+    const { data: authListener } = supabase.auth.onAuthStateChange(
+      (event, session) => {
+        if (event === 'SIGNED_OUT' || !session?.user) {
+          void syncAuthenticatedStudent(null);
+        } else if (
+          event === 'SIGNED_IN' ||
+          event === 'TOKEN_REFRESHED' ||
+          event === 'INITIAL_SESSION'
+        ) {
+          void syncAuthenticatedStudent(session.user);
+        }
+      }
+    );
+
+    return () => {
+      isMounted = false;
+      authListener.subscription.unsubscribe();
+    };
+  }, []);
+
   useEffect(() => {
     if (!examLockNotice) return;
     const timer = window.setTimeout(() => {
@@ -338,15 +443,16 @@ export default function App() {
     }
   }, [isExamInProgress]);
 
-  // CRITICAL RULE: Admin privileges apply ONLY while active logged-in email === 'gourab.saheb100@gmail.com'
+  // Permissions driven directly by public.students row (is_paid & is_admin) + 4-digit RPC verification
   const normalizedUserEmail = userEmail.trim().toLowerCase();
-  const isAdminAuthenticated = normalizedUserEmail === ADMIN_EMAIL;
-  const isAdminUser = isAdminAuthenticated;
+  const isAdminUser = Boolean(dbStudentProfile?.is_admin);
+  const isAdminAuthenticated = isAdminUser && isAdminPinVerified;
 
   const isPaid =
-    Boolean(normalizedUserEmail) && paidEmails.includes(normalizedUserEmail);
+    Boolean(dbStudentProfile?.is_paid) ||
+    (Boolean(normalizedUserEmail) && paidEmails.includes(normalizedUserEmail));
 
-  // Full access is unlocked ONLY when (isPaid === true) OR (logged in as gourab.saheb100@gmail.com and not testing free mode)
+  // Full access is unlocked when is_paid === true OR (is_admin === true AND 4-digit PIN verified via RPC)
   const isUnlocked =
     isPaid || (isAdminAuthenticated && !adminPreviewFreeMode);
 
@@ -665,45 +771,21 @@ export default function App() {
   };
 
   /**
-   * Step 1 Completion: Immediately after signing in:
-   * - If admin email (`gourab.saheb100@gmail.com`) or already marked paid -> unlock and open Year-Wise Previous Year Questions.
-   * - Otherwise -> automatically redirect to the ₹100 QR Payment page (`payment`).
+   * Complete Session & Legacy Cache Wipe on Sign Out (including supabase.auth.signOut)
    */
-  const handleSignInSuccess = (email: string, name: string) => {
-    const cleanEmail = email.trim();
-    const cleanLower = cleanEmail.toLowerCase();
-    const resolvedName = name.trim() || cleanEmail.split('@')[0];
-
-    setUserEmail(cleanEmail);
-    setUserName(resolvedName);
+  const handleSignOut = async () => {
     try {
-      localStorage.setItem(STORAGE_USER_EMAIL_KEY, cleanEmail);
-      localStorage.setItem(STORAGE_USER_NAME_KEY, resolvedName);
+      await supabase.auth.signOut();
     } catch {
-      // Ignore storage error
+      // Ignore sign-out network errors
     }
 
-    if (cleanLower === ADMIN_EMAIL || paidEmails.includes(cleanLower)) {
-      setAdminPreviewFreeMode(false);
-      setPrimarySectionTab('pyq-archive');
-      setActivePaperId('all');
-      setViewMode('questions');
-      scrollToFeedTop();
-      return;
-    }
-
-    // Strict Flow Step 2: Auto-redirect newly signed-in unpaid student to ₹100 QR Payment page
-    setViewMode('payment');
-    scrollToFeedTop();
-  };
-
-  /**
-   * Complete Session & Legacy Cache Wipe on Sign Out
-   */
-  const handleSignOut = () => {
+    setDbStudentProfile(null);
+    setIsAdminPinVerified(false);
     setUserEmail('');
     setUserName('');
     setAdminPreviewFreeMode(false);
+    setAdminModalOpen(false);
     setProfileDropdownOpen(false);
     setActivePaperId('all');
     setActiveAutoType('all');
@@ -736,22 +818,17 @@ export default function App() {
   };
 
   const handleAuthenticateAdmin = () => {
+    if (!dbStudentProfile?.is_admin) return;
+    setIsAdminPinVerified(true);
     setAdminPreviewFreeMode(false);
-    setUserEmail(ADMIN_EMAIL);
-    setUserName('Portal Administrator');
     setPrimarySectionTab('pyq-archive');
     setActivePaperId('all');
     setViewMode('questions');
-    try {
-      localStorage.setItem(STORAGE_USER_EMAIL_KEY, ADMIN_EMAIL);
-      localStorage.setItem(STORAGE_USER_NAME_KEY, 'Portal Administrator');
-    } catch {
-      // Ignore storage error
-    }
   };
 
   const handleLogoutAdmin = () => {
-    handleSignOut();
+    setIsAdminPinVerified(false);
+    setAdminModalOpen(false);
   };
 
   const handleSubmitUtrVerification = (utrNumber: string) => {
@@ -1306,7 +1383,7 @@ export default function App() {
               </div>
             )}
 
-            {/* Invisible Admin Controls in Sidebar — Appears ONLY when gourab.saheb100@gmail.com is logged in */}
+            {/* Admin Controls in Sidebar — Appears ONLY when public.students.is_admin === true */}
             {isAdminUser && (
               <div className="pt-3 mt-3 border-t border-white/10">
                 <button
@@ -1316,7 +1393,11 @@ export default function App() {
                   className="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-300 hover:bg-amber-500/30 text-xs font-extrabold transition-colors cursor-pointer"
                 >
                   <Settings className="w-4 h-4 shrink-0" />
-                  <span>Admin Control Panel</span>
+                  <span>
+                    {isAdminAuthenticated
+                      ? 'Admin Control Panel'
+                      : 'Verify 4-Digit Admin PIN'}
+                  </span>
                 </button>
               </div>
             )}
@@ -1502,7 +1583,9 @@ export default function App() {
                         }}
                         className="w-full py-2 px-3 rounded-xl bg-[#162238] text-amber-300 font-bold hover:bg-[#1E2E4A] transition-colors text-center cursor-pointer"
                       >
-                        Open Admin Option Panel
+                        {isAdminAuthenticated
+                          ? 'Open Admin Option Panel'
+                          : 'Enter 4-Digit Admin Passcode'}
                       </button>
                     )}
 
@@ -1510,7 +1593,9 @@ export default function App() {
                       <button
                         type="button"
                         data-testid="profile-signout-btn"
-                        onClick={handleSignOut}
+                        onClick={() => {
+                          void handleSignOut();
+                        }}
                         className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-bold hover:bg-rose-100 transition-colors cursor-pointer"
                       >
                         <LogOut className="w-3.5 h-3.5" />
@@ -1555,12 +1640,10 @@ export default function App() {
             <div id="question-feed-top">
               <StudentSignInScreen
                 totalQuestions={dynamicQuestions.length}
-                onSignInSuccess={handleSignInSuccess}
                 onReturnToFreePreview={() => {
                   setPrimarySectionTab('demo-practice');
                   setViewMode('questions');
                 }}
-                onOpenAdminModal={() => setAdminModalOpen(true)}
               />
             </div>
           ) : !isUnlocked && viewMode === 'payment' ? (
@@ -1569,12 +1652,10 @@ export default function App() {
               {!userEmail.trim() ? (
                 <StudentSignInScreen
                   totalQuestions={dynamicQuestions.length}
-                  onSignInSuccess={handleSignInSuccess}
                   onReturnToFreePreview={() => {
                     setPrimarySectionTab('demo-practice');
                     setViewMode('questions');
                   }}
-                  onOpenAdminModal={() => setAdminModalOpen(true)}
                 />
               ) : (
                 <UpiQrPaymentScreen
@@ -1588,7 +1669,6 @@ export default function App() {
                     setPrimarySectionTab('demo-practice');
                     setViewMode('questions');
                   }}
-                  onOpenAdminModal={() => setAdminModalOpen(true)}
                 />
               )}
             </div>
@@ -2079,28 +2159,30 @@ export default function App() {
         }}
       />
 
-      {/* Admin "Option" Modal (Restricted to gourab.saheb100@gmail.com) */}
-      <AdminOptionModal
-        isOpen={adminModalOpen}
-        isAdminAuthenticated={isAdminAuthenticated}
-        adminPreviewFreeMode={adminPreviewFreeMode}
-        onToggleAdminPreviewFreeMode={() =>
-          setAdminPreviewFreeMode((prev) => !prev)
-        }
-        onAuthenticateAdmin={handleAuthenticateAdmin}
-        onLogoutAdmin={handleLogoutAdmin}
-        onClose={() => setAdminModalOpen(false)}
-        allQuestions={dynamicQuestions}
-        customQuestions={customQuestions}
-        mockQuestions={dynamicMockQuestions}
-        onAddExtractedQuestions={handleAddExtractedQuestions}
-        onAddExtractedMockQuestions={handleAddExtractedMockQuestions}
-        onClearCustomQuestions={handleClearCustomQuestions}
-        upiSettings={upiSettings}
-        onUpdateUpiSettings={handleUpdateUpiSettings}
-        utrSubmissions={utrSubmissions}
-        onApproveUtrSubmission={handleApproveUtrSubmission}
-      />
+      {/* Admin "Option" & 4-Digit Passcode Modal (Rendered ONLY when public.students.is_admin === true) */}
+      {isAdminUser && (
+        <AdminOptionModal
+          isOpen={adminModalOpen}
+          isAdminAuthenticated={isAdminAuthenticated}
+          adminPreviewFreeMode={adminPreviewFreeMode}
+          onToggleAdminPreviewFreeMode={() =>
+            setAdminPreviewFreeMode((prev) => !prev)
+          }
+          onAuthenticateAdmin={handleAuthenticateAdmin}
+          onLogoutAdmin={handleLogoutAdmin}
+          onClose={() => setAdminModalOpen(false)}
+          allQuestions={dynamicQuestions}
+          customQuestions={customQuestions}
+          mockQuestions={dynamicMockQuestions}
+          onAddExtractedQuestions={handleAddExtractedQuestions}
+          onAddExtractedMockQuestions={handleAddExtractedMockQuestions}
+          onClearCustomQuestions={handleClearCustomQuestions}
+          upiSettings={upiSettings}
+          onUpdateUpiSettings={handleUpdateUpiSettings}
+          utrSubmissions={utrSubmissions}
+          onApproveUtrSubmission={handleApproveUtrSubmission}
+        />
+      )}
     </div>
   );
 }

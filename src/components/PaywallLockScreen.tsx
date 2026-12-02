@@ -1,15 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  AlertCircle,
   Check,
   CheckCircle2,
   Copy,
-  KeyRound,
+  Loader2,
   Lock,
   QrCode,
   ShieldCheck,
 } from 'lucide-react';
-
-export const ADMIN_EMAIL = 'gourab.saheb100@gmail.com';
+import { checkIsBatchFullRpc, supabase } from '../lib/supabaseClient';
 
 export interface UpiPaymentSettings {
   upiId: string;
@@ -135,39 +135,37 @@ export const CourseOfferCard: React.FC<CourseOfferCardProps> = ({
    ============================================================================ */
 interface StudentSignInScreenProps {
   totalQuestions: number;
-  onSignInSuccess: (email: string, name: string) => void;
   onReturnToFreePreview: () => void;
-  onOpenAdminModal: () => void;
 }
 
 export const StudentSignInScreen: React.FC<StudentSignInScreenProps> = ({
-  onSignInSuccess,
   onReturnToFreePreview,
 }) => {
-  const [emailInput, setEmailInput] = useState('');
-  const [nameInput, setNameInput] = useState('');
-  const [showCustomEmailField, setShowCustomEmailField] = useState(false);
+  const [isRedirecting, setIsRedirecting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const handleContinueWithGoogle = () => {
+  const handleContinueWithGoogle = async () => {
     setErrorMsg('');
-    const trimmedEmail = emailInput.trim() || 'aspirant.wbpsc@gmail.com';
-    const resolvedName =
-      nameInput.trim() ||
-      (trimmedEmail === ADMIN_EMAIL ? 'Portal Administrator' : 'WBPSC Aspirant');
-    onSignInSuccess(trimmedEmail, resolvedName);
-  };
-
-  const handleCustomSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg('');
-    const trimmedEmail = emailInput.trim();
-    if (!trimmedEmail || !trimmedEmail.includes('@')) {
-      setErrorMsg('Please enter a valid Google email address.');
-      return;
+    setIsRedirecting(true);
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: window.location.origin,
+        },
+      });
+      if (error) {
+        setErrorMsg(error.message || 'Unable to initiate Google Sign-In.');
+        setIsRedirecting(false);
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Unable to connect to Google Sign-In. Please try again.'
+      );
+      setIsRedirecting(false);
     }
-    const resolvedName = nameInput.trim() || trimmedEmail.split('@')[0];
-    onSignInSuccess(trimmedEmail, resolvedName);
   };
 
   return (
@@ -217,56 +215,22 @@ export const StudentSignInScreen: React.FC<StudentSignInScreenProps> = ({
             <button
               type="button"
               data-testid="signin-google-btn"
+              disabled={isRedirecting}
               onClick={handleContinueWithGoogle}
-              className="w-full inline-flex items-center justify-center gap-3 px-6 py-3.5 rounded-full bg-white hover:bg-slate-50 border-2 border-[#0B192C] text-[#0B192C] text-sm sm:text-base font-extrabold shadow-xs transition-all cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-3 px-6 py-3.5 rounded-full bg-white hover:bg-slate-50 disabled:opacity-70 border-2 border-[#0B192C] text-[#0B192C] text-sm sm:text-base font-extrabold shadow-xs transition-all cursor-pointer"
             >
-              <GoogleGLogo className="w-5 h-5" />
-              <span>Continue with Google</span>
+              {isRedirecting ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin text-[#0B192C]" />
+                  <span>Redirecting to Google...</span>
+                </>
+              ) : (
+                <>
+                  <GoogleGLogo className="w-5 h-5" />
+                  <span>Continue with Google</span>
+                </>
+              )}
             </button>
-
-            {/* Optional Google Email Override for custom email / admin email sign-in */}
-            <div className="text-center">
-              <button
-                type="button"
-                onClick={() => setShowCustomEmailField((prev) => !prev)}
-                className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 underline cursor-pointer"
-              >
-                {showCustomEmailField
-                  ? 'Hide specific Google account email input'
-                  : 'Use a specific Google account email address'}
-              </button>
-            </div>
-
-            {showCustomEmailField && (
-              <form
-                onSubmit={handleCustomSubmit}
-                className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5"
-              >
-                <input
-                  type="text"
-                  data-testid="signin-name-input"
-                  value={nameInput}
-                  onChange={(e) => setNameInput(e.target.value)}
-                  placeholder="Your Name (optional)"
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0B192C]"
-                />
-                <input
-                  type="email"
-                  data-testid="signin-email-input"
-                  value={emailInput}
-                  onChange={(e) => setEmailInput(e.target.value)}
-                  placeholder="Enter Google Email (e.g. yourname@gmail.com)"
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0B192C]"
-                />
-                <button
-                  type="submit"
-                  data-testid="signin-submit-btn"
-                  className="w-full py-2 px-4 rounded-xl bg-[#0B192C] text-white text-xs font-bold hover:bg-[#162844] transition-colors cursor-pointer"
-                >
-                  Sign In with This Google Email →
-                </button>
-              </form>
-            )}
           </div>
 
           {/* Permanent Link Reassurance Note */}
@@ -426,7 +390,6 @@ interface UpiQrPaymentScreenProps {
   existingSubmission?: UtrSubmissionRecord | null;
   onSubmitUtrVerification: (utrNumber: string) => void;
   onReturnToFreePreview: () => void;
-  onOpenAdminModal: () => void;
 }
 
 export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
@@ -440,8 +403,23 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
   const [utrInput, setUtrInput] = useState(existingSubmission?.utrNumber || '');
   const [copiedUpi, setCopiedUpi] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [isBatchFull, setIsBatchFull] = useState(false);
+  const [isCheckingSeats, setIsCheckingSeats] = useState(false);
   const [submittedRecord, setSubmittedRecord] =
     useState<UtrSubmissionRecord | null>(existingSubmission || null);
+
+  // Silent 10,000-seat cap check via supabase.rpc('get_paid_seats_count')
+  useEffect(() => {
+    let active = true;
+    checkIsBatchFullRpc().then((full) => {
+      if (active) {
+        setIsBatchFull(full);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleCopyUpiId = async () => {
     try {
@@ -454,9 +432,22 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
     }
   };
 
-  const handleUtrSubmit = (e: React.FormEvent) => {
+  const handleUtrSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+
+    setIsCheckingSeats(true);
+    const fullNow = await checkIsBatchFullRpc();
+    setIsCheckingSeats(false);
+
+    if (fullNow || isBatchFull) {
+      setIsBatchFull(true);
+      setErrorMsg(
+        'Registrations for this batch are currently full. No new payments are being accepted at this time.'
+      );
+      return;
+    }
+
     const digitsOnly = utrInput.replace(/\s+/g, '');
     if (!/^\d{12}$/.test(digitsOnly)) {
       setErrorMsg(
@@ -521,6 +512,22 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
             </p>
           </div>
 
+          {isBatchFull && (
+            <div
+              data-testid="batch-full-notice"
+              className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-xs sm:text-sm text-amber-950 space-y-1"
+            >
+              <div className="flex items-center gap-2 font-extrabold">
+                <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>Registrations for This Batch Are Full</span>
+              </div>
+              <p className="text-xs text-amber-900 leading-relaxed">
+                All seats for the current WBPSC Clerkship 2026 batch have been
+                filled. Please do not initiate a new payment at this time.
+              </p>
+            </div>
+          )}
+
           {errorMsg && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800">
               {errorMsg}
@@ -559,13 +566,14 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
                 type="text"
                 inputMode="numeric"
                 maxLength={12}
+                disabled={isBatchFull || isCheckingSeats}
                 data-testid="utr-input"
                 value={utrInput}
                 onChange={(e) =>
                   setUtrInput(e.target.value.replace(/[^\d]/g, ''))
                 }
                 placeholder="Enter 12-digit UTR (e.g. 432189765432)"
-                className="w-full px-4 py-3 text-sm font-mono-tabular bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:bg-white focus:border-[#0B192C]"
+                className="w-full px-4 py-3 text-sm font-mono-tabular bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:bg-white focus:border-[#0B192C] disabled:opacity-60"
               />
               <span className="block text-[11px] text-slate-500 mt-1">
                 Digits entered: {utrInput.length} / 12
@@ -574,11 +582,21 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
 
             <button
               type="submit"
+              disabled={isBatchFull || isCheckingSeats}
               data-testid="submit-utr-btn"
-              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[#F5A623] hover:bg-[#E09112] text-slate-950 text-sm font-extrabold shadow-md transition-colors cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[#F5A623] hover:bg-[#E09112] disabled:opacity-60 text-slate-950 text-sm font-extrabold shadow-md transition-colors cursor-pointer"
             >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Submit Payment for Verification</span>
+              {isCheckingSeats ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Verifying Seat Availability...</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Submit Payment for Verification</span>
+                </>
+              )}
             </button>
           </form>
 

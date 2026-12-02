@@ -18,10 +18,10 @@ import {
   RawExtractedQuestion,
 } from '../utils/studyLogic';
 import {
-  ADMIN_EMAIL,
   UpiPaymentSettings,
   UtrSubmissionRecord,
 } from './PaywallLockScreen';
+import { verifyAdminPinRpc } from '../lib/supabaseClient';
 
 interface AdminOptionModalProps {
   isOpen: boolean;
@@ -46,8 +46,6 @@ interface AdminOptionModalProps {
   onApproveUtrSubmission: (email: string) => void;
 }
 
-const VALID_DEFAULT_PINS = ['2026', '1234', 'admin2026'];
-
 export const AdminOptionModal: React.FC<AdminOptionModalProps> = ({
   isOpen,
   isAdminAuthenticated,
@@ -68,7 +66,7 @@ export const AdminOptionModal: React.FC<AdminOptionModalProps> = ({
   onApproveUtrSubmission,
 }) => {
   const [pinInput, setPinInput] = useState('');
-  const [adminEmailInput, setAdminEmailInput] = useState('');
+  const [isVerifyingPin, setIsVerifyingPin] = useState(false);
   const [authError, setAuthError] = useState('');
 
   // UPI Settings form state
@@ -96,24 +94,30 @@ export const AdminOptionModal: React.FC<AdminOptionModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handlePinSubmit = (e: React.FormEvent) => {
+  const handlePinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
-    const savedPin = localStorage.getItem('wbpsc_admin_pin') || '2026';
-    const trimmedPin = pinInput.trim();
-    const trimmedEmail = adminEmailInput.trim().toLowerCase();
+    const digitsOnly = pinInput.replace(/\D/g, '');
+    if (digitsOnly.length !== 4) {
+      setAuthError('Please enter your 4-digit numeric Admin Passcode.');
+      return;
+    }
 
-    if (
-      VALID_DEFAULT_PINS.includes(trimmedPin) ||
-      trimmedPin === savedPin ||
-      trimmedEmail === ADMIN_EMAIL
-    ) {
-      setPinInput('');
-      onAuthenticateAdmin();
-    } else {
-      setAuthError(
-        'Invalid Admin PIN or Email. Enter your secret Admin PIN (2026) or admin email to unlock.'
-      );
+    setIsVerifyingPin(true);
+    try {
+      const verified = await verifyAdminPinRpc(digitsOnly);
+      if (verified) {
+        setPinInput('');
+        onAuthenticateAdmin();
+      } else {
+        setAuthError(
+          'Invalid 4-digit Admin Passcode. Verification rejected by server.'
+        );
+      }
+    } catch {
+      setAuthError('Could not verify Admin Passcode. Please try again.');
+    } finally {
+      setIsVerifyingPin(false);
     }
   };
 
@@ -431,7 +435,7 @@ export const AdminOptionModal: React.FC<AdminOptionModalProps> = ({
             <h2 className="text-sm sm:text-base font-bold">
               {isAdminAuthenticated
                 ? `Admin Option Panel — Dynamic Question Bank (${allQuestions.length} Total Qs)`
-                : 'Admin Option Access — Secret PIN Verification'}
+                : '4-Digit Admin Passcode Verification'}
             </h2>
           </div>
           <button
@@ -449,50 +453,45 @@ export const AdminOptionModal: React.FC<AdminOptionModalProps> = ({
           {!isAdminAuthenticated ? (
             <form onSubmit={handlePinSubmit} className="space-y-4">
               <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 leading-relaxed">
-                Enter your secret <strong className="text-slate-900">Admin PIN</strong>{' '}
-                or <strong className="text-slate-900">Admin Email</strong> to unlock all{' '}
+                Your signed-in account has administrator privileges. Enter your{' '}
+                <strong className="text-slate-900">
+                  4-Digit Admin Passcode
+                </strong>{' '}
+                to verify via server RPC and unlock all{' '}
                 <strong className="font-mono-tabular text-slate-900">
                   {allQuestions.length}
                 </strong>{' '}
-                Prelims &amp; Mains questions for free (bypassing the ₹100 student
-                paywall) and open the UPI QR Code, Gemini Question Paper Upload, &amp;
-                JSON Export tools.
+                Prelims &amp; Mains questions, Mock Tests 1–10, and Admin
+                Controls for this session.
               </div>
 
               {authError && (
-                <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800">
+                <div
+                  data-testid="admin-pin-error"
+                  className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800"
+                >
                   {authError}
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-800 mb-1.5">
-                    Secret Admin PIN
-                  </label>
-                  <input
-                    type="password"
-                    data-testid="admin-pin-input"
-                    value={pinInput}
-                    onChange={(e) => setPinInput(e.target.value)}
-                    placeholder="Enter Admin PIN (e.g. 2026)"
-                    className="w-full px-3.5 py-2 text-sm font-mono-tabular bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:bg-white focus:border-sky-600"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-800 mb-1.5">
-                    Or Admin Email Address
-                  </label>
-                  <input
-                    type="email"
-                    data-testid="admin-email-input"
-                    value={adminEmailInput}
-                    onChange={(e) => setAdminEmailInput(e.target.value)}
-                    placeholder="Enter authorized admin email"
-                    className="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:bg-white focus:border-sky-600"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-800 mb-1.5">
+                  4-Digit Admin Passcode
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  pattern="[0-9]{4}"
+                  maxLength={4}
+                  autoFocus
+                  data-testid="admin-pin-input"
+                  value={pinInput}
+                  onChange={(e) =>
+                    setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))
+                  }
+                  placeholder="••••"
+                  className="w-full px-3.5 py-2.5 text-center text-lg tracking-[0.5em] font-mono-tabular bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:bg-white focus:border-sky-600"
+                />
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">
@@ -505,11 +504,21 @@ export const AdminOptionModal: React.FC<AdminOptionModalProps> = ({
                 </button>
                 <button
                   type="submit"
+                  disabled={isVerifyingPin || pinInput.length !== 4}
                   data-testid="admin-pin-submit"
-                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-60 transition-colors cursor-pointer"
                 >
-                  <Unlock className="w-3.5 h-3.5" />
-                  <span>Verify Admin &amp; Unlock Full Archive Free</span>
+                  {isVerifyingPin ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Verifying Passcode...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Unlock className="w-3.5 h-3.5" />
+                      <span>Verify 4-Digit Passcode</span>
+                    </>
+                  )}
                 </button>
               </div>
             </form>

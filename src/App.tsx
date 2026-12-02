@@ -95,6 +95,8 @@ const LEGACY_KEYS_TO_PURGE = [
   'wbpsc_utr_submissions_v1',
 ];
 
+const SESSION_ADMIN_VERIFIED_KEY = 'admin_verified';
+
 function purgeLegacyAndUnverifiedBrowserStorage(): void {
   try {
     // 1. Always remove all legacy v1 / sticky admin / old build keys
@@ -104,31 +106,24 @@ function purgeLegacyAndUnverifiedBrowserStorage(): void {
     }
 
     // 2. One-time schema migration wipe to clear any leftover keys from earlier builds
+    //    while preserving Supabase OAuth session keys (sb-*) and merchant UPI settings
     if (localStorage.getItem(STORAGE_SCHEMA_VERSION_KEY) !== '2.0') {
       const keysToRemove: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k && k !== STORAGE_UPI_SETTINGS_KEY) {
+        if (
+          k &&
+          k !== STORAGE_UPI_SETTINGS_KEY &&
+          !k.startsWith('sb-') &&
+          !k.includes('supabase')
+        ) {
           keysToRemove.push(k);
         }
       }
       for (const k of keysToRemove) {
         localStorage.removeItem(k);
       }
-      sessionStorage.clear();
       localStorage.setItem(STORAGE_SCHEMA_VERSION_KEY, '2.0');
-    }
-
-    // 3. Validate active user email session; if no valid email exists, wipe session & mock test state
-    const activeEmail = (
-      localStorage.getItem(STORAGE_USER_EMAIL_KEY) || ''
-    ).trim();
-    if (!activeEmail || !activeEmail.includes('@')) {
-      localStorage.removeItem(STORAGE_USER_EMAIL_KEY);
-      localStorage.removeItem(STORAGE_USER_NAME_KEY);
-      localStorage.removeItem(STORAGE_COMPLETED_MOCK_TESTS_KEY);
-      localStorage.removeItem(STORAGE_SAVED_MOCK_ATTEMPTS_KEY);
-      sessionStorage.clear();
     }
   } catch {
     // Ignore storage access errors in private/restricted iframes
@@ -328,7 +323,13 @@ export default function App() {
   // Supabase public.students row state & session-scoped 4-digit Admin PIN verification
   const [dbStudentProfile, setDbStudentProfile] =
     useState<StudentProfileRow | null>(null);
-  const [isAdminPinVerified, setIsAdminPinVerified] = useState<boolean>(false);
+  const [isAdminPinVerified, setIsAdminPinVerified] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem(SESSION_ADMIN_VERIFIED_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
     let isMounted = true;
@@ -348,6 +349,7 @@ export default function App() {
         setUserName('');
         setAdminModalOpen(false);
         try {
+          sessionStorage.removeItem(SESSION_ADMIN_VERIFIED_KEY);
           localStorage.removeItem(STORAGE_USER_EMAIL_KEY);
           localStorage.removeItem(STORAGE_USER_NAME_KEY);
         } catch {
@@ -387,13 +389,37 @@ export default function App() {
       if (studentRow) {
         setDbStudentProfile(studentRow);
 
-        // If public.students has is_admin === true, prompt for the 4-Digit Admin Passcode
+        // If public.students has is_admin === true:
+        // - Check if 'admin_verified' is already stored in sessionStorage
+        // - If not yet verified in sessionStorage, immediately open the 4-Digit Admin Passcode modal on top of the screen
         if (studentRow.is_admin) {
-          setAdminModalOpen(true);
-        } else if (studentRow.is_paid) {
-          setViewMode('questions');
+          let alreadyVerifiedInSession = false;
+          try {
+            alreadyVerifiedInSession =
+              sessionStorage.getItem(SESSION_ADMIN_VERIFIED_KEY) === 'true';
+          } catch {
+            alreadyVerifiedInSession = false;
+          }
+
+          if (alreadyVerifiedInSession) {
+            setIsAdminPinVerified(true);
+            setViewMode('questions');
+          } else {
+            setIsAdminPinVerified(false);
+            setAdminModalOpen(true);
+          }
         } else {
-          setViewMode((prev) => (prev === 'signin' ? 'payment' : prev));
+          setIsAdminPinVerified(false);
+          try {
+            sessionStorage.removeItem(SESSION_ADMIN_VERIFIED_KEY);
+          } catch {
+            // Ignore storage error
+          }
+          if (studentRow.is_paid) {
+            setViewMode('questions');
+          } else {
+            setViewMode((prev) => (prev === 'signin' ? 'payment' : prev));
+          }
         }
       }
     };
@@ -819,6 +845,11 @@ export default function App() {
 
   const handleAuthenticateAdmin = () => {
     if (!dbStudentProfile?.is_admin) return;
+    try {
+      sessionStorage.setItem(SESSION_ADMIN_VERIFIED_KEY, 'true');
+    } catch {
+      // Ignore storage error
+    }
     setIsAdminPinVerified(true);
     setAdminPreviewFreeMode(false);
     setPrimarySectionTab('pyq-archive');
@@ -827,6 +858,11 @@ export default function App() {
   };
 
   const handleLogoutAdmin = () => {
+    try {
+      sessionStorage.removeItem(SESSION_ADMIN_VERIFIED_KEY);
+    } catch {
+      // Ignore storage error
+    }
     setIsAdminPinVerified(false);
     setAdminModalOpen(false);
   };

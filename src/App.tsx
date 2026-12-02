@@ -95,7 +95,6 @@ const LEGACY_KEYS_TO_PURGE = [
   'wbpsc_utr_submissions_v1',
 ];
 
-const SESSION_ADMIN_VERIFIED_KEY = 'wpesa_admin_verified';
 
 function purgeLegacyAndUnverifiedBrowserStorage(): void {
   try {
@@ -320,16 +319,9 @@ export default function App() {
   const [isExamInProgress, setIsExamInProgress] = useState<boolean>(false);
   const [examLockNotice, setExamLockNotice] = useState<boolean>(false);
 
-  // Supabase public.students row state & session-scoped 4-digit Admin PIN verification
+  // Supabase public.students row state
   const [dbStudentProfile, setDbStudentProfile] =
     useState<StudentProfileRow | null>(null);
-  const [isAdminPinVerified, setIsAdminPinVerified] = useState<boolean>(() => {
-    try {
-      return sessionStorage.getItem(SESSION_ADMIN_VERIFIED_KEY) === 'true';
-    } catch {
-      return false;
-    }
-  });
 
   useEffect(() => {
     let isMounted = true;
@@ -344,12 +336,10 @@ export default function App() {
       if (!authUser) {
         if (!isMounted) return;
         setDbStudentProfile(null);
-        setIsAdminPinVerified(false);
         setUserEmail('');
         setUserName('');
         setAdminModalOpen(false);
         try {
-          sessionStorage.removeItem(SESSION_ADMIN_VERIFIED_KEY);
           localStorage.removeItem(STORAGE_USER_EMAIL_KEY);
           localStorage.removeItem(STORAGE_USER_NAME_KEY);
         } catch {
@@ -389,37 +379,10 @@ export default function App() {
       if (studentRow) {
         setDbStudentProfile(studentRow);
 
-        // If public.students has is_admin === true:
-        // - Check if 'admin_verified' is already stored in sessionStorage
-        // - If not yet verified in sessionStorage, immediately open the 4-Digit Admin Passcode modal on top of the screen
-        if (studentRow.is_admin) {
-          let alreadyVerifiedInSession = false;
-          try {
-            alreadyVerifiedInSession =
-              sessionStorage.getItem(SESSION_ADMIN_VERIFIED_KEY) === 'true';
-          } catch {
-            alreadyVerifiedInSession = false;
-          }
-
-          if (alreadyVerifiedInSession) {
-            setIsAdminPinVerified(true);
-            setViewMode('questions');
-          } else {
-            setIsAdminPinVerified(false);
-            setAdminModalOpen(true);
-          }
+        if (studentRow.is_admin || studentRow.is_paid) {
+          setViewMode('questions');
         } else {
-          setIsAdminPinVerified(false);
-          try {
-            sessionStorage.removeItem(SESSION_ADMIN_VERIFIED_KEY);
-          } catch {
-            // Ignore storage error
-          }
-          if (studentRow.is_paid) {
-            setViewMode('questions');
-          } else {
-            setViewMode((prev) => (prev === 'signin' ? 'payment' : prev));
-          }
+          setViewMode((prev) => (prev === 'signin' ? 'payment' : prev));
         }
       }
     };
@@ -469,16 +432,16 @@ export default function App() {
     }
   }, [isExamInProgress]);
 
-  // Permissions driven directly by public.students row (is_paid & is_admin) + 4-digit RPC verification
+  // Permissions driven directly by public.students row (is_paid & is_admin)
   const normalizedUserEmail = userEmail.trim().toLowerCase();
   const isAdminUser = Boolean(dbStudentProfile?.is_admin);
-  const isAdminAuthenticated = isAdminUser && isAdminPinVerified;
+  const isAdminAuthenticated = isAdminUser;
 
   const isPaid =
     Boolean(dbStudentProfile?.is_paid) ||
     (Boolean(normalizedUserEmail) && paidEmails.includes(normalizedUserEmail));
 
-  // Full access is unlocked when is_paid === true OR (is_admin === true AND 4-digit PIN verified via RPC)
+  // Full access is unlocked automatically when is_admin === true OR is_paid === true
   const isUnlocked =
     isPaid || (isAdminAuthenticated && !adminPreviewFreeMode);
 
@@ -807,7 +770,6 @@ export default function App() {
     }
 
     setDbStudentProfile(null);
-    setIsAdminPinVerified(false);
     setUserEmail('');
     setUserName('');
     setAdminPreviewFreeMode(false);
@@ -841,31 +803,6 @@ export default function App() {
     } catch {
       // Ignore storage error
     }
-  };
-
-  const handleAuthenticateAdmin = () => {
-    if (!dbStudentProfile?.is_admin) return;
-    try {
-      sessionStorage.setItem(SESSION_ADMIN_VERIFIED_KEY, 'true');
-    } catch {
-      // Ignore storage error
-    }
-    setIsAdminPinVerified(true);
-    setAdminModalOpen(false);
-    setAdminPreviewFreeMode(false);
-    setPrimarySectionTab('pyq-archive');
-    setActivePaperId('all');
-    setViewMode('questions');
-  };
-
-  const handleLogoutAdmin = () => {
-    try {
-      sessionStorage.removeItem(SESSION_ADMIN_VERIFIED_KEY);
-    } catch {
-      // Ignore storage error
-    }
-    setIsAdminPinVerified(false);
-    setAdminModalOpen(false);
   };
 
   const handleSubmitUtrVerification = (utrNumber: string) => {
@@ -1488,7 +1425,7 @@ export default function App() {
             {topHeaderPageTitle}
           </h1>
 
-          {/* Right: "[ English | বাংলা ]" Pill Toggle + Subtle "Admin PIN" Button + "Sign in with Google" / Profile Menu */}
+          {/* Right: "[ English | বাংলা ]" Pill Toggle + Private "Admin Controls" Button + "Sign in with Google" / Profile Menu */}
           <div className="relative flex items-center gap-2.5 shrink-0">
             <button
               type="button"
@@ -1503,16 +1440,16 @@ export default function App() {
               <span>[ English | বাংলা ]</span>
             </button>
 
-            {/* Subtle "Admin PIN" button in top user profile bar (visible ONLY when is_admin === true and not yet verified) */}
-            {isAdminUser && !isAdminAuthenticated && (
+            {/* Private "Admin Controls" button in top header bar — visible ONLY when public.students.is_admin === true */}
+            {isAdminUser && (
               <button
                 type="button"
-                data-testid="top-bar-admin-pin-btn"
+                data-testid="top-header-admin-controls-btn"
                 onClick={() => setAdminModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold bg-[#162238] text-amber-300 border border-amber-400/40 hover:bg-[#1E2E4A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-extrabold bg-[#162238] text-amber-300 border border-amber-400/40 hover:bg-[#1E2E4A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Lock className="w-3 h-3 text-amber-400" />
-                <span>Admin PIN</span>
+                <Settings className="w-3.5 h-3.5 text-amber-400" />
+                <span>Admin Controls</span>
               </button>
             )}
 
@@ -1629,9 +1566,7 @@ export default function App() {
                         }}
                         className="w-full py-2 px-3 rounded-xl bg-[#162238] text-amber-300 font-bold hover:bg-[#1E2E4A] transition-colors text-center cursor-pointer"
                       >
-                        {isAdminAuthenticated
-                          ? 'Open Admin Option Panel'
-                          : 'Admin PIN'}
+                        Admin Controls
                       </button>
                     )}
 
@@ -2205,17 +2140,14 @@ export default function App() {
         }}
       />
 
-      {/* Admin "Option" & 4-Digit Passcode Modal (Rendered ONLY when public.students.is_admin === true) */}
+      {/* Private Admin Controls Modal (Rendered ONLY when public.students.is_admin === true) */}
       {isAdminUser && (
         <AdminOptionModal
           isOpen={adminModalOpen}
-          isAdminAuthenticated={isAdminAuthenticated}
           adminPreviewFreeMode={adminPreviewFreeMode}
           onToggleAdminPreviewFreeMode={() =>
             setAdminPreviewFreeMode((prev) => !prev)
           }
-          onAuthenticateAdmin={handleAuthenticateAdmin}
-          onLogoutAdmin={handleLogoutAdmin}
           onClose={() => setAdminModalOpen(false)}
           allQuestions={dynamicQuestions}
           customQuestions={customQuestions}

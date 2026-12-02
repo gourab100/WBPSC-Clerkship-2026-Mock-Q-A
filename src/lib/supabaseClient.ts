@@ -77,26 +77,6 @@ export async function ensureAndFetchStudentRow(user: {
   return newRow;
 }
 
-/**
- * Verifies the 4-digit Admin PIN on the server via Supabase RPC `verify_admin_access`.
- * No PIN is ever hardcoded in frontend code.
- */
-export async function verifyAdminPinRpc(inputPin: string): Promise<boolean> {
-  const cleanPin = inputPin.trim();
-  if (!/^\d{4}$/.test(cleanPin)) {
-    return false;
-  }
-
-  const { data, error } = await supabase.rpc('verify_admin_access', {
-    input_pin: cleanPin,
-  });
-
-  if (error) {
-    throw new Error(error.message || 'Unable to verify admin passcode.');
-  }
-
-  return Boolean(data === true);
-}
 
 /**
  * Silently checks the total paid seats count via Supabase RPC `get_paid_seats_count`.

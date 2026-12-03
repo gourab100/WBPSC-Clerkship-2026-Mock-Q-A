@@ -830,6 +830,16 @@ export default function App() {
         localStorage.removeItem(key);
         sessionStorage.removeItem(key);
       }
+      const sbKeysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && (k.startsWith('sb-') || k.includes('supabase'))) {
+          sbKeysToRemove.push(k);
+        }
+      }
+      for (const k of sbKeysToRemove) {
+        localStorage.removeItem(k);
+      }
       localStorage.removeItem(STORAGE_USER_EMAIL_KEY);
       localStorage.removeItem(STORAGE_USER_NAME_KEY);
       localStorage.removeItem(STORAGE_COMPLETED_MOCK_TESTS_KEY);

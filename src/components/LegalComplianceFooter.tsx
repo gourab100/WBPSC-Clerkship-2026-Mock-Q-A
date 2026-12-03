@@ -224,7 +224,7 @@ export const LegalComplianceFooter: React.FC = () => {
 
                   <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-1.5">
                     <div className="font-extrabold text-slate-900">
-                      4. Independent Educational Disclaimer
+                      4. Independent Educational Disclaimer &amp; Support
                     </div>
                     <p>
                       <strong>WBPSC Clerkship 2026 Prep Portal</strong> is an
@@ -236,7 +236,15 @@ export const LegalComplianceFooter: React.FC = () => {
                       </strong>{' '}
                       or any government agency. Official recruitment notices and
                       exam schedules are published solely by WBPSC on its
-                      official government portal.
+                      official government portal. For any queries regarding
+                      these terms, contact{' '}
+                      <a
+                        href={`mailto:${SUPPORT_EMAIL}`}
+                        className="font-extrabold text-[#0B192C] underline"
+                      >
+                        {SUPPORT_EMAIL}
+                      </a>
+                      .
                     </p>
                   </div>
                 </>
@@ -290,6 +298,13 @@ export const LegalComplianceFooter: React.FC = () => {
                         never sold, rented, or shared with third-party
                         marketers, advertisers, or external data brokers
                       </strong>
+                      . For privacy inquiries or account assistance, email{' '}
+                      <a
+                        href={`mailto:${SUPPORT_EMAIL}`}
+                        className="font-extrabold text-[#0B192C] underline"
+                      >
+                        {SUPPORT_EMAIL}
+                      </a>
                       .
                     </p>
                   </div>
@@ -331,8 +346,16 @@ export const LegalComplianceFooter: React.FC = () => {
                       account due to a network timeout or payment gateway error
                       without unlocking your account (or in the event of an
                       accidental duplicate payment for the same Google account),
-                      please rest assured: your transaction will be verified and
-                      either your account will be activated or a{' '}
+                      please email{' '}
+                      <a
+                        href={`mailto:${SUPPORT_EMAIL}`}
+                        className="font-extrabold text-[#0B192C] underline"
+                      >
+                        {SUPPORT_EMAIL}
+                      </a>{' '}
+                      with your registered Google email and PhonePe Transaction
+                      ID: your transaction will be verified and either your
+                      account will be activated or a{' '}
                       <strong>
                         full refund will be processed back to the original
                         payment source within 5–7 business days

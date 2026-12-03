@@ -646,12 +646,23 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
             </button>
           </div>
 
-          <div className="pt-2 border-t border-slate-100 flex items-center justify-center gap-2 text-center text-xs text-slate-500">
-            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>
-              Instant automatic account activation upon PhonePe payment
-              completion.
-            </span>
+          <div className="pt-2 border-t border-slate-100 space-y-1.5 text-center text-xs text-slate-500">
+            <div className="flex items-center justify-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>
+                Instant automatic account activation upon PhonePe payment
+                completion.
+              </span>
+            </div>
+            <div data-testid="phonepe-checkout-support-email">
+              Payment Support:{' '}
+              <a
+                href="mailto:support@wbpscexam.in"
+                className="font-extrabold text-[#0B192C] hover:underline"
+              >
+                support@wbpscexam.in
+              </a>
+            </div>
           </div>
         </div>
       </div>

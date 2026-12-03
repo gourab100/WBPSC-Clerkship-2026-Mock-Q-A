@@ -453,7 +453,7 @@ export default function App() {
     }
   }, [isExamInProgress]);
 
-  // Direct Admin Bypass: check BOTH user.email?.toLowerCase() === 'gourab.saheb100@gmail.com' OR public.students.is_admin === true
+  // Direct Admin Bypass: check BOTH DIRECT_ADMIN_EMAIL OR public.students.is_admin === true
   const normalizedUserEmail = userEmail.trim().toLowerCase();
   const isAdminUser = Boolean(
     (normalizedUserEmail && normalizedUserEmail === DIRECT_ADMIN_EMAIL) ||

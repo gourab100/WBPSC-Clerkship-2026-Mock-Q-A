@@ -57,10 +57,7 @@ import {
   MockTestAttemptRecord,
 } from './data/mock500Part2';
 import { MockCbtExamView } from './components/MockCbtExamView';
-import {
-  LegalComplianceFooter,
-  LegalPolicyKey,
-} from './components/LegalComplianceFooter';
+import { LegalComplianceFooter } from './components/LegalComplianceFooter';
 import {
   DIRECT_ADMIN_EMAIL,
   ensureAndFetchStudentRow,
@@ -139,78 +136,6 @@ type PrimarySectionTab =
   | 'pyq-archive'
   | 'cbt-mock-tests'
   | 'my-tests';
-
-function normalizeRoutePath(rawPathname: string): string {
-  const cleaned = (rawPathname || '/').trim().replace(/\/+$/, '');
-  return cleaned === '' ? '/' : cleaned.toLowerCase();
-}
-
-function parseInitialRouteFromWindow(): {
-  sectionTab: PrimarySectionTab;
-  viewMode: ViewMode;
-  policy: LegalPolicyKey | null;
-} {
-  if (typeof window === 'undefined') {
-    return {
-      sectionTab: 'demo-practice',
-      viewMode: 'questions',
-      policy: null,
-    };
-  }
-  const path = normalizeRoutePath(window.location.pathname);
-  if (
-    path === '/terms' ||
-    path === '/privacy' ||
-    path === '/refund' ||
-    path === '/contact'
-  ) {
-    return {
-      sectionTab: 'demo-practice',
-      viewMode: 'questions',
-      policy: path.slice(1) as LegalPolicyKey,
-    };
-  }
-  if (path === '/previous-years') {
-    return {
-      sectionTab: 'pyq-archive',
-      viewMode: 'questions',
-      policy: null,
-    };
-  }
-  if (path === '/mock-tests') {
-    return {
-      sectionTab: 'cbt-mock-tests',
-      viewMode: 'questions',
-      policy: null,
-    };
-  }
-  if (path === '/my-test') {
-    return {
-      sectionTab: 'my-tests',
-      viewMode: 'questions',
-      policy: null,
-    };
-  }
-  if (path === '/login') {
-    return {
-      sectionTab: 'demo-practice',
-      viewMode: 'signin',
-      policy: null,
-    };
-  }
-  if (path === '/checkout') {
-    return {
-      sectionTab: 'demo-practice',
-      viewMode: 'payment',
-      policy: null,
-    };
-  }
-  return {
-    sectionTab: 'demo-practice',
-    viewMode: 'questions',
-    policy: null,
-  };
-}
 
 export default function App() {
   // Run immediate synchronous storage sanitization before reading initial state
@@ -313,11 +238,9 @@ export default function App() {
     return [];
   });
 
-  const initialRoute = useMemo(() => parseInitialRouteFromWindow(), []);
-
-  // Start on initial URL route ("/" -> Demo / Practice Set, "/mock-tests" -> Mock Test, etc.)
+  // Start on Demo / Practice Set
   const [primarySectionTab, setPrimarySectionTab] =
-    useState<PrimarySectionTab>(initialRoute.sectionTab);
+    useState<PrimarySectionTab>('demo-practice');
 
   const [adminPreviewFreeMode, setAdminPreviewFreeMode] =
     useState<boolean>(false);
@@ -377,18 +300,7 @@ export default function App() {
     }
   );
 
-  const [viewMode, setViewMode] = useState<ViewMode>(initialRoute.viewMode);
-  const [activePolicyModal, setActivePolicyModal] =
-    useState<LegalPolicyKey | null>(initialRoute.policy);
-  const [isAuthInitialized, setIsAuthInitialized] = useState<boolean>(false);
-  const isHandlingPopStateRef = React.useRef<boolean>(false);
-  const lastSectionPathRef = React.useRef<string>(
-    initialRoute.policy
-      ? '/'
-      : normalizeRoutePath(
-          typeof window !== 'undefined' ? window.location.pathname : '/'
-        )
-  );
+  const [viewMode, setViewMode] = useState<ViewMode>('questions');
 
   const [profileDropdownOpen, setProfileDropdownOpen] =
     useState<boolean>(false);
@@ -416,11 +328,6 @@ export default function App() {
         setUserEmail('');
         setUserName('');
         setAdminModalOpen(false);
-        setIsAuthInitialized(true);
-        const currentPath = normalizeRoutePath(window.location.pathname);
-        if (currentPath === '/previous-years' || currentPath === '/checkout') {
-          setViewMode('signin');
-        }
         try {
           localStorage.removeItem(STORAGE_USER_EMAIL_KEY);
           localStorage.removeItem(STORAGE_USER_NAME_KEY);
@@ -497,7 +404,6 @@ export default function App() {
         // Regular logged-in student with is_paid === false goes straight to PhonePe Checkout Screen
         setViewMode('payment');
       }
-      setIsAuthInitialized(true);
     };
 
     supabase.auth
@@ -511,9 +417,7 @@ export default function App() {
         }
       })
       .catch(() => {
-        if (isMounted) {
-          setIsAuthInitialized(true);
-        }
+        // Ignore initial session fetch error
       });
 
     const { data: authListener } = supabase.auth.onAuthStateChange(
@@ -571,160 +475,6 @@ export default function App() {
   // Regular logged-in student with is_admin === false and is_paid === false is strictly routed to PhonePe Checkout
   const isLoggedInUnpaidStudent =
     Boolean(normalizedUserEmail) && !isAdminUser && !isPaid;
-
-  // Compute canonical clean URL path for current view & policy modal state
-  const targetUrlPath = useMemo(() => {
-    if (activePolicyModal) {
-      return `/${activePolicyModal}`;
-    }
-    if (isLoggedInUnpaidStudent) {
-      return '/checkout';
-    }
-    if (!isUnlocked && !isAdminUser && (viewMode === 'signin' || viewMode === 'payment')) {
-      return '/login';
-    }
-    if (primarySectionTab === 'pyq-archive') {
-      return isUnlocked || isAdminUser || !isAuthInitialized
-        ? '/previous-years'
-        : '/login';
-    }
-    if (primarySectionTab === 'cbt-mock-tests') {
-      return '/mock-tests';
-    }
-    if (primarySectionTab === 'my-tests') {
-      return '/my-test';
-    }
-    return '/';
-  }, [
-    activePolicyModal,
-    isLoggedInUnpaidStudent,
-    isUnlocked,
-    isAdminUser,
-    viewMode,
-    primarySectionTab,
-    isAuthInitialized,
-  ]);
-
-  // Sync browser URL bar with targetUrlPath using pushState / replaceState
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    // Wait for Supabase to consume any OAuth callback hash/code before touching history
-    if (
-      !isAuthInitialized &&
-      (window.location.hash.includes('access_token=') ||
-        window.location.search.includes('code='))
-    ) {
-      return;
-    }
-
-    if (!activePolicyModal) {
-      lastSectionPathRef.current = targetUrlPath;
-    }
-
-    const currentPath = normalizeRoutePath(window.location.pathname);
-    if (isHandlingPopStateRef.current) {
-      isHandlingPopStateRef.current = false;
-      if (currentPath !== targetUrlPath) {
-        window.history.replaceState({ path: targetUrlPath }, '', targetUrlPath);
-      }
-      return;
-    }
-
-    if (
-      currentPath !== targetUrlPath ||
-      (isAuthInitialized && window.location.hash.includes('access_token='))
-    ) {
-      window.history.pushState({ path: targetUrlPath }, '', targetUrlPath);
-    }
-  }, [targetUrlPath, isAuthInitialized, activePolicyModal]);
-
-  // Listen to browser Back / Forward buttons (popstate)
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    const handlePopState = () => {
-      if (isExamInProgress) {
-        setExamLockNotice(true);
-        window.history.pushState({ path: '/mock-tests' }, '', '/mock-tests');
-        return;
-      }
-
-      isHandlingPopStateRef.current = true;
-      const path = normalizeRoutePath(window.location.pathname);
-
-      if (
-        path === '/terms' ||
-        path === '/privacy' ||
-        path === '/refund' ||
-        path === '/contact'
-      ) {
-        setActivePolicyModal(path.slice(1) as LegalPolicyKey);
-        return;
-      }
-
-      setActivePolicyModal(null);
-
-      if (isLoggedInUnpaidStudent) {
-        setViewMode('payment');
-        return;
-      }
-
-      if (path === '/mock-tests') {
-        setPrimarySectionTab('cbt-mock-tests');
-        setViewMode('questions');
-        return;
-      }
-
-      if (path === '/my-test') {
-        setPrimarySectionTab('my-tests');
-        setViewMode('questions');
-        return;
-      }
-
-      if (path === '/previous-years') {
-        if (isUnlocked || isAdminUser) {
-          setPrimarySectionTab('pyq-archive');
-          setViewMode('questions');
-        } else {
-          setViewMode('signin');
-        }
-        return;
-      }
-
-      if (path === '/login') {
-        if (isUnlocked || isAdminUser) {
-          setPrimarySectionTab('demo-practice');
-          setViewMode('questions');
-        } else {
-          setViewMode('signin');
-        }
-        return;
-      }
-
-      if (path === '/checkout') {
-        if (isUnlocked || isAdminUser) {
-          setPrimarySectionTab('demo-practice');
-          setViewMode('questions');
-        } else {
-          setViewMode(userEmail.trim() ? 'payment' : 'signin');
-        }
-        return;
-      }
-
-      // Default: "/"
-      setPrimarySectionTab('demo-practice');
-      setViewMode('questions');
-    };
-
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, [
-    isExamInProgress,
-    isLoggedInUnpaidStudent,
-    isUnlocked,
-    isAdminUser,
-    userEmail,
-  ]);
 
   const currentUserSubmission = useMemo(
     () =>
@@ -957,109 +707,39 @@ export default function App() {
   };
 
   /**
-   * Central client-side URL router helper:
-   * Updates `window.history.pushState({}, '', path)` AND immediately syncs
-   * the active section view or legal policy modal state.
+   * Strict Navigation Lock & Redirect Trigger:
+   * - If unauthenticated (`!userEmail`), ALWAYS go strictly to Step 1: Google Sign-In (`viewMode = 'signin'`).
+   * - If authenticated (`userEmail`) and not unlocked, go to Step 2: ₹100 PhonePe Checkout (`viewMode = 'payment'`).
+   * - If already unlocked, open Previous Year Questions (`primarySectionTab = 'pyq-archive'`).
    */
-  const navigateTo = (
-    rawTargetPath: string,
-    options?: { replace?: boolean; skipScroll?: boolean }
-  ) => {
+  const handleTriggerUnlockFlow = () => {
     setProfileDropdownOpen(false);
-    const cleanPath = normalizeRoutePath(rawTargetPath);
-
-    // Legal / Contact Policy modal paths (/terms, /privacy, /refund, /contact)
-    if (
-      cleanPath === '/terms' ||
-      cleanPath === '/privacy' ||
-      cleanPath === '/refund' ||
-      cleanPath === '/contact'
-    ) {
-      const policyKey = cleanPath.slice(1) as LegalPolicyKey;
-      setActivePolicyModal(policyKey);
-      if (typeof window !== 'undefined') {
-        const currentPath = normalizeRoutePath(window.location.pathname);
-        if (options?.replace) {
-          window.history.replaceState({ path: cleanPath }, '', cleanPath);
-        } else if (currentPath !== cleanPath) {
-          window.history.pushState({ path: cleanPath }, '', cleanPath);
-        }
-      }
+    if (isAdminUser || isUnlocked) {
+      setPrimarySectionTab('pyq-archive');
+      setActivePaperId('all');
+      setViewMode('questions');
+      scrollToFeedTop();
       return;
     }
+    if (!userEmail.trim()) {
+      setViewMode('signin');
+    } else {
+      setViewMode('payment');
+    }
+    scrollToFeedTop();
+  };
 
+  /**
+   * Strict Sidebar Section Navigation Handler
+   */
+  const handleNavigateSection = (targetTab: PrimarySectionTab) => {
+    setProfileDropdownOpen(false);
     if (isExamInProgress) {
       setExamLockNotice(true);
       return;
     }
 
-    setActivePolicyModal(null);
-
-    // Regular logged-in student with is_paid === false is strictly kept on /checkout
-    if (isLoggedInUnpaidStudent) {
-      setViewMode('payment');
-      lastSectionPathRef.current = '/checkout';
-      if (typeof window !== 'undefined') {
-        const currentPath = normalizeRoutePath(window.location.pathname);
-        if (options?.replace) {
-          window.history.replaceState({ path: '/checkout' }, '', '/checkout');
-        } else if (currentPath !== '/checkout') {
-          window.history.pushState({ path: '/checkout' }, '', '/checkout');
-        }
-      }
-      if (!options?.skipScroll) scrollToFeedTop();
-      return;
-    }
-
-    let resolvedPath = cleanPath;
-
-    if (cleanPath === '/previous-years') {
-      if (isUnlocked || isAdminUser) {
-        setPrimarySectionTab('pyq-archive');
-        setActivePaperId('all');
-        setActiveAutoType('all');
-        setActiveCategory('all');
-        setActiveSubTopic('all');
-        setCurrentPage(1);
-        setViewMode('questions');
-        resolvedPath = '/previous-years';
-      } else if (!userEmail.trim()) {
-        setViewMode('signin');
-        resolvedPath = '/login';
-      } else {
-        setViewMode('payment');
-        resolvedPath = '/checkout';
-      }
-    } else if (cleanPath === '/mock-tests') {
-      setPrimarySectionTab('cbt-mock-tests');
-      setViewMode('questions');
-      resolvedPath = '/mock-tests';
-    } else if (cleanPath === '/my-test') {
-      setPrimarySectionTab('my-tests');
-      setViewMode('questions');
-      resolvedPath = '/my-test';
-    } else if (cleanPath === '/login') {
-      if (isUnlocked || isAdminUser) {
-        setPrimarySectionTab('demo-practice');
-        setViewMode('questions');
-        resolvedPath = '/';
-      } else {
-        setViewMode('signin');
-        resolvedPath = '/login';
-      }
-    } else if (cleanPath === '/checkout') {
-      if (isUnlocked || isAdminUser) {
-        setPrimarySectionTab('demo-practice');
-        setViewMode('questions');
-        resolvedPath = '/';
-      } else if (!userEmail.trim()) {
-        setViewMode('signin');
-        resolvedPath = '/login';
-      } else {
-        setViewMode('payment');
-        resolvedPath = '/checkout';
-      }
-    } else {
+    if (targetTab === 'demo-practice') {
       setPrimarySectionTab('demo-practice');
       setActivePaperId('all');
       setActiveAutoType('all');
@@ -1067,60 +747,33 @@ export default function App() {
       setActiveSubTopic('all');
       setCurrentPage(1);
       setViewMode('questions');
-      resolvedPath = '/';
-    }
-
-    lastSectionPathRef.current = resolvedPath;
-
-    if (typeof window !== 'undefined') {
-      const currentPath = normalizeRoutePath(window.location.pathname);
-      if (options?.replace) {
-        window.history.replaceState({ path: resolvedPath }, '', resolvedPath);
-      } else if (currentPath !== resolvedPath) {
-        window.history.pushState({ path: resolvedPath }, '', resolvedPath);
-      }
-    }
-
-    if (!options?.skipScroll) {
       scrollToFeedTop();
+      return;
     }
-  };
 
-  /**
-   * Strict Navigation Lock & Redirect Trigger:
-   * - If unauthenticated (`!userEmail`), ALWAYS go strictly to `/login`.
-   * - If authenticated (`userEmail`) and not unlocked, go to `/checkout`.
-   * - If already unlocked, open `/previous-years`.
-   */
-  const handleTriggerUnlockFlow = () => {
-    if (isAdminUser || isUnlocked) {
-      navigateTo('/previous-years');
+    if (targetTab === 'cbt-mock-tests' || targetTab === 'my-tests') {
+      // Mock Test (containing FREE Mock Test 1) and My Test are open to visit
+      setPrimarySectionTab(targetTab);
+      setViewMode('questions');
+      scrollToFeedTop();
       return;
     }
-    if (!userEmail.trim()) {
-      navigateTo('/login');
-    } else {
-      navigateTo('/checkout');
-    }
-  };
 
-  /**
-   * Strict Sidebar Section Navigation Handler via `navigateTo(path)`
-   */
-  const handleNavigateSection = (targetTab: PrimarySectionTab) => {
-    if (targetTab === 'demo-practice') {
-      navigateTo('/');
+    // For 'pyq-archive' (Previous Year Questions) -> Strictly Locked if !isUnlocked
+    if (!isUnlocked) {
+      handleTriggerUnlockFlow();
       return;
     }
-    if (targetTab === 'cbt-mock-tests') {
-      navigateTo('/mock-tests');
-      return;
-    }
-    if (targetTab === 'my-tests') {
-      navigateTo('/my-test');
-      return;
-    }
-    navigateTo('/previous-years');
+
+    // When entering Previous Year Questions, always start on the Year-Wise Paper Cards Lobby ('all')
+    setPrimarySectionTab('pyq-archive');
+    setActivePaperId('all');
+    setActiveAutoType('all');
+    setActiveCategory('all');
+    setActiveSubTopic('all');
+    setCurrentPage(1);
+    setViewMode('questions');
+    scrollToFeedTop();
   };
 
   /**
@@ -1151,13 +804,8 @@ export default function App() {
     setBookmarkedIds(new Set());
     setCompletedMockTestNumbers([]);
     setSavedMockAttempts([]);
-    setActivePolicyModal(null);
     setPrimarySectionTab('demo-practice');
     setViewMode('questions');
-    lastSectionPathRef.current = '/';
-    if (typeof window !== 'undefined' && normalizeRoutePath(window.location.pathname) !== '/') {
-      window.history.pushState({ path: '/' }, '', '/');
-    }
 
     try {
       for (const key of LEGACY_KEYS_TO_PURGE) {
@@ -1596,9 +1244,11 @@ export default function App() {
               </div>
               <div>
                 <div className="text-sm sm:text-base font-extrabold tracking-tight text-white leading-snug">
-                  WBPSC Clerkship
+                  WBPSC Clerkship 2026
                 </div>
-                <div className="text-xs font-bold text-slate-300">2026</div>
+                <div className="text-[11px] font-bold text-slate-300">
+                  CBT Mock Series &amp; PYQ Hub
+                </div>
               </div>
             </a>
           </div>
@@ -1841,7 +1491,12 @@ export default function App() {
                 aria-disabled={isExamInProgress}
                 title={examLockTooltip}
                 onClick={() => {
-                  navigateTo('/login');
+                  if (isExamInProgress) {
+                    setExamLockNotice(true);
+                    return;
+                  }
+                  setViewMode('signin');
+                  scrollToFeedTop();
                 }}
                 className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-extrabold border shadow-2xs transition-all whitespace-nowrap shrink-0 ${
                   isExamInProgress
@@ -1923,7 +1578,9 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => {
-                          navigateTo('/checkout');
+                          setProfileDropdownOpen(false);
+                          setViewMode('payment');
+                          scrollToFeedTop();
                         }}
                         className="w-full py-2.5 px-3 rounded-xl bg-[#5F259F] text-white font-extrabold hover:bg-[#4E1D84] transition-colors text-center cursor-pointer"
                       >
@@ -2009,7 +1666,8 @@ export default function App() {
               <StudentSignInScreen
                 totalQuestions={dynamicQuestions.length}
                 onReturnToFreePreview={() => {
-                  navigateTo('/');
+                  setPrimarySectionTab('demo-practice');
+                  setViewMode('questions');
                 }}
               />
             </div>
@@ -2027,7 +1685,9 @@ export default function App() {
                 primarySectionTab === 'my-tests' ? 'my-tests' : 'cbt-lobby'
               }
               onChangeSubTab={(sub) =>
-                navigateTo(sub === 'my-tests' ? '/my-test' : '/mock-tests')
+                setPrimarySectionTab(
+                  sub === 'my-tests' ? 'my-tests' : 'cbt-mock-tests'
+                )
               }
               hasFullAccess={isUnlocked}
               isAdminBypassActive={
@@ -2481,16 +2141,7 @@ export default function App() {
         </main>
 
         {/* Legal & Compliance Footer (Terms, Privacy, Refund & Cancellation, Contact Us) */}
-        <LegalComplianceFooter
-          activePolicy={activePolicyModal}
-          onSelectPolicy={(nextPolicy) => {
-            if (nextPolicy) {
-              navigateTo(`/${nextPolicy}`, { skipScroll: true });
-            } else {
-              navigateTo(lastSectionPathRef.current || '/', { skipScroll: true });
-            }
-          }}
-        />
+        <LegalComplianceFooter />
       </div>
 
       {/* PDF Viewer Modal */}

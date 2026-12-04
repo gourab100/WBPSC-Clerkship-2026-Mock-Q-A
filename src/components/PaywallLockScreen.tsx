@@ -188,7 +188,7 @@ export const StudentSignInScreen: React.FC<StudentSignInScreenProps> = ({
                 WBPSC Clerkship 2026
               </div>
               <div className="text-xs sm:text-sm font-medium text-slate-600 flex items-center gap-1.5">
-                <span>Prep Portal</span>
+                <span>CBT Mock Series &amp; PYQ Hub</span>
                 <span aria-label="India Flag">🇮🇳</span>
               </div>
             </div>

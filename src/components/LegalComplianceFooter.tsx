@@ -16,46 +16,20 @@ export type LegalPolicyKey = 'terms' | 'privacy' | 'refund' | 'contact';
 
 export const SUPPORT_EMAIL = 'support@wbpscexam.in';
 
-export interface LegalComplianceFooterProps {
-  activePolicy?: LegalPolicyKey | null;
-  onSelectPolicy?: (policy: LegalPolicyKey | null) => void;
-}
-
-export const LegalComplianceFooter: React.FC<LegalComplianceFooterProps> = ({
-  activePolicy: controlledActivePolicy,
-  onSelectPolicy,
-}) => {
-  const [internalPolicy, setInternalPolicy] =
-    useState<LegalPolicyKey | null>(null);
-
-  const activePolicy =
-    controlledActivePolicy !== undefined
-      ? controlledActivePolicy
-      : internalPolicy;
-
-  const setActivePolicy = (nextPolicy: LegalPolicyKey | null) => {
-    if (onSelectPolicy) {
-      onSelectPolicy(nextPolicy);
-    } else {
-      setInternalPolicy(nextPolicy);
-    }
-  };
+export const LegalComplianceFooter: React.FC = () => {
+  const [activePolicy, setActivePolicy] = useState<LegalPolicyKey | null>(null);
 
   // Close modal on Escape key
   useEffect(() => {
     if (!activePolicy) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (onSelectPolicy) {
-          onSelectPolicy(null);
-        } else {
-          setInternalPolicy(null);
-        }
+        setActivePolicy(null);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activePolicy, onSelectPolicy]);
+  }, [activePolicy]);
 
   return (
     <>
@@ -67,11 +41,11 @@ export const LegalComplianceFooter: React.FC<LegalComplianceFooterProps> = ({
         <div className="max-w-7xl mx-auto flex flex-col lg:flex-row items-center justify-between gap-2.5">
           <div className="flex items-center justify-center gap-2 text-center lg:text-left whitespace-nowrap">
             <span className="font-extrabold text-[#0B192C]">
-              WBPSC Clerkship 2026 Prep Portal
+              WBPSC Clerkship 2026
             </span>
             <span className="hidden sm:inline text-slate-300">•</span>
             <span className="hidden sm:inline text-slate-500">
-              Independent Exam Preparation Platform
+              CBT Mock Series &amp; PYQ Hub
             </span>
           </div>
 

@@ -189,7 +189,7 @@ export const allQuestions: QuestionItem[] = [
 ];
 
 export const EXAM_METADATA = {
-  title: 'WBPSC Clerkship 2026 mock Q&A',
+  title: 'WBPSC Clerkship 2026',
   session: '11 Official Question Papers (5 Prelim Objective + 6 Mains Descriptive)',
   code: 'SLC/23 · SLA/23 · SLB/23 · SL/II/23 · FCP/19 · SFCP/19 · DBF/19 · BDA/19',
   timeAllowed: '1 Hour 30 Minutes (Prelim) / 1 Hour (Mains)',

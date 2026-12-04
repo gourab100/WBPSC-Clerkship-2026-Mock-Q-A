@@ -16,20 +16,46 @@ export type LegalPolicyKey = 'terms' | 'privacy' | 'refund' | 'contact';
 
 export const SUPPORT_EMAIL = 'support@wbpscexam.in';
 
-export const LegalComplianceFooter: React.FC = () => {
-  const [activePolicy, setActivePolicy] = useState<LegalPolicyKey | null>(null);
+export interface LegalComplianceFooterProps {
+  activePolicy?: LegalPolicyKey | null;
+  onSelectPolicy?: (policy: LegalPolicyKey | null) => void;
+}
+
+export const LegalComplianceFooter: React.FC<LegalComplianceFooterProps> = ({
+  activePolicy: controlledActivePolicy,
+  onSelectPolicy,
+}) => {
+  const [internalPolicy, setInternalPolicy] =
+    useState<LegalPolicyKey | null>(null);
+
+  const activePolicy =
+    controlledActivePolicy !== undefined
+      ? controlledActivePolicy
+      : internalPolicy;
+
+  const setActivePolicy = (nextPolicy: LegalPolicyKey | null) => {
+    if (onSelectPolicy) {
+      onSelectPolicy(nextPolicy);
+    } else {
+      setInternalPolicy(nextPolicy);
+    }
+  };
 
   // Close modal on Escape key
   useEffect(() => {
     if (!activePolicy) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setActivePolicy(null);
+        if (onSelectPolicy) {
+          onSelectPolicy(null);
+        } else {
+          setInternalPolicy(null);
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activePolicy]);
+  }, [activePolicy, onSelectPolicy]);
 
   return (
     <>

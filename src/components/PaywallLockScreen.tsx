@@ -579,6 +579,22 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
             </div>
           </div>
 
+          {/* Soft-Launch PhonePe Gateway Activation Banner */}
+          <div
+            data-testid="phonepe-soft-launch-banner"
+            role="status"
+            className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 space-y-1.5 shadow-2xs"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <p className="text-xs sm:text-sm font-extrabold leading-relaxed text-amber-950">
+                Official PhonePe UPI Gateway Activation in Progress — Free Demo
+                &amp; Mock Test 1 are open now! Full ₹100 unlock goes live
+                within 24–48 hours.
+              </p>
+            </div>
+          </div>
+
           {isBatchFull && (
             <div
               data-testid="batch-full-notice"
@@ -608,24 +624,16 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
           <div className="space-y-3 pt-1">
             <button
               type="button"
-              disabled={isBatchFull || isProcessingPayment || isCancelling}
+              disabled={true}
+              aria-disabled="true"
               data-testid="proceed-phonepe-btn"
               onClick={handleProceedToPhonePe}
-              className="w-full inline-flex items-center justify-center gap-2.5 px-6 py-4 rounded-2xl bg-[#5F259F] hover:bg-[#4E1D84] disabled:opacity-60 text-white text-sm sm:text-base font-extrabold shadow-md transition-all cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2.5 px-6 py-4 rounded-2xl bg-[#5F259F]/60 text-white/95 text-sm sm:text-base font-extrabold shadow-xs cursor-not-allowed select-none"
             >
-              {isProcessingPayment ? (
-                <>
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                  <span>Redirecting to PhonePe Checkout...</span>
-                </>
-              ) : (
-                <>
-                  <span className="w-6 h-6 rounded-full bg-white text-[#5F259F] flex items-center justify-center text-xs font-extrabold shrink-0">
-                    पे
-                  </span>
-                  <span>Proceed to Pay ₹100 via PhonePe</span>
-                </>
-              )}
+              <span className="w-6 h-6 rounded-full bg-white/90 text-[#5F259F] flex items-center justify-center text-xs font-extrabold shrink-0">
+                पे
+              </span>
+              <span>Payment Gateway Activating Soon</span>
             </button>
 
             <button

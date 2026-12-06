@@ -858,6 +858,66 @@ export default function App() {
     });
   };
 
+  const handleRazorpayPaymentVerified = async () => {
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const authUser = sessionData?.session?.user;
+      if (authUser) {
+        const refreshedRow = await ensureAndFetchStudentRow({
+          id: authUser.id,
+          email: authUser.email,
+        });
+        setDbStudentProfile({
+          ...refreshedRow,
+          is_paid: true,
+          payment_status: 'paid',
+        });
+      } else {
+        setDbStudentProfile((prev) =>
+          prev
+            ? { ...prev, is_paid: true, payment_status: 'paid' }
+            : {
+                id: 'verified-student',
+                email: userEmail,
+                is_paid: true,
+                is_admin: false,
+                payment_status: 'paid',
+              }
+        );
+      }
+    } catch {
+      setDbStudentProfile((prev) =>
+        prev
+          ? { ...prev, is_paid: true, payment_status: 'paid' }
+          : {
+              id: 'verified-student',
+              email: userEmail,
+              is_paid: true,
+              is_admin: false,
+              payment_status: 'paid',
+            }
+      );
+    }
+
+    if (normalizedUserEmail) {
+      setPaidEmails((prev) => {
+        const updated = Array.from(new Set([...prev, normalizedUserEmail]));
+        try {
+          localStorage.setItem(
+            STORAGE_PAID_EMAILS_KEY,
+            JSON.stringify(updated)
+          );
+        } catch {
+          // Ignore storage error
+        }
+        return updated;
+      });
+    }
+
+    setViewMode('questions');
+    scrollToFeedTop();
+  };
+
   const handleApproveUtrSubmission = (emailToApprove: string) => {
     const cleanLower = emailToApprove.trim().toLowerCase();
     setPaidEmails((prev) => {
@@ -1657,6 +1717,7 @@ export default function App() {
                 upiSettings={upiSettings}
                 existingSubmission={currentUserSubmission}
                 onSubmitUtrVerification={handleSubmitUtrVerification}
+                onPaymentVerified={handleRazorpayPaymentVerified}
                 onReturnToFreePreview={handleSignOut}
               />
             </div>

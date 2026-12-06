@@ -8,7 +8,6 @@ import {
 } from 'lucide-react';
 import {
   checkIsBatchFullRpc,
-  SUPABASE_URL,
   supabase,
 } from '../lib/supabaseClient';
 
@@ -392,12 +391,13 @@ interface UpiQrPaymentScreenProps {
   upiSettings?: UpiPaymentSettings;
   existingSubmission?: UtrSubmissionRecord | null;
   onSubmitUtrVerification?: (utrNumber: string) => void;
+  onPaymentVerified?: () => void | Promise<void>;
   onReturnToFreePreview: () => void | Promise<void>;
 }
 
 export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
   userEmail,
-  userName,
+  onPaymentVerified,
   onReturnToFreePreview,
 }) => {
   const [errorMsg, setErrorMsg] = useState('');
@@ -442,37 +442,28 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
         );
       }
 
-      const response = await fetch(
-        `${SUPABASE_URL}/functions/v1/razorpay-create-order`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${accessToken}`,
-          },
-          body: JSON.stringify({
+      const { data: orderData, error: orderError } =
+        await supabase.functions.invoke('razorpay-create-order', {
+          body: {
             email: userEmail,
             amount: 100,
-            redirectUrl: window.location.origin,
-          }),
-        }
-      );
+          },
+        });
 
-      let payload: Record<string, unknown> = {};
-      try {
-        payload = (await response.json()) as Record<string, unknown>;
-      } catch {
-        // Ignore JSON parse error on non-JSON response
+      if (orderError) {
+        throw new Error(
+          orderError.message ||
+            'Unable to initiate Razorpay checkout. Please try again.'
+        );
       }
 
-      if (!response.ok) {
-        const serverErr =
-          typeof payload.error === 'string'
-            ? payload.error
-            : typeof payload.message === 'string'
-            ? payload.message
-            : 'Unable to initiate Razorpay checkout. Please try again.';
-        throw new Error(serverErr);
+      const payload: Record<string, unknown> =
+        orderData && typeof orderData === 'object'
+          ? (orderData as Record<string, unknown>)
+          : {};
+
+      if (payload.error && typeof payload.error === 'string') {
+        throw new Error(payload.error);
       }
 
       const nestedData =
@@ -481,20 +472,20 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
           : null;
 
       const orderId =
-        (typeof payload.orderId === 'string' && payload.orderId) ||
         (typeof payload.order_id === 'string' && payload.order_id) ||
+        (typeof payload.orderId === 'string' && payload.orderId) ||
         (typeof payload.id === 'string' && payload.id) ||
-        (typeof nestedData?.orderId === 'string' && nestedData.orderId) ||
         (typeof nestedData?.order_id === 'string' && nestedData.order_id) ||
+        (typeof nestedData?.orderId === 'string' && nestedData.orderId) ||
         (typeof nestedData?.id === 'string' && nestedData.id) ||
         '';
 
       const keyId =
-        (typeof payload.keyId === 'string' && payload.keyId) ||
         (typeof payload.key_id === 'string' && payload.key_id) ||
+        (typeof payload.keyId === 'string' && payload.keyId) ||
         (typeof payload.key === 'string' && payload.key) ||
-        (typeof nestedData?.keyId === 'string' && nestedData.keyId) ||
         (typeof nestedData?.key_id === 'string' && nestedData.key_id) ||
+        (typeof nestedData?.keyId === 'string' && nestedData.keyId) ||
         (typeof nestedData?.key === 'string' && nestedData.key) ||
         '';
 
@@ -524,87 +515,89 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
         }
       ).Razorpay;
 
-      if (RazorpayConstructor && (orderId || keyId)) {
-        const rzp = new RazorpayConstructor({
-          key: keyId,
-          amount: amountInPaise,
-          currency,
-          name: 'WBPSC Clerkship 2026',
-          description:
-            'WBPSC Clerkship 2026 Complete Prep Portal (All PYQs + Mock Tests 1–10) — ₹100 One-Time Payment',
-          order_id: orderId || undefined,
-          prefill: {
-            email: userEmail,
-            name: userName || undefined,
-          },
-          notes: {
-            email: userEmail,
-          },
-          theme: {
-            color: '#0B192C',
-          },
-          handler: async (paymentResponse: Record<string, unknown>) => {
-            try {
-              await fetch(
-                `${SUPABASE_URL}/functions/v1/razorpay-verify-payment`,
-                {
-                  method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${accessToken}`,
-                  },
-                  body: JSON.stringify({
-                    ...paymentResponse,
-                    email: userEmail,
-                  }),
-                }
+      if (!RazorpayConstructor) {
+        throw new Error(
+          'Razorpay Checkout SDK could not be loaded. Please refresh the page and try again.'
+        );
+      }
+
+      if (!orderId || !keyId) {
+        throw new Error(
+          'Razorpay order details were not returned by the payment server. Please try again shortly.'
+        );
+      }
+
+      const rzp = new RazorpayConstructor({
+        key: keyId,
+        amount: amountInPaise,
+        currency,
+        name: 'WBPSC Clerkship 2026',
+        description: 'Complete CBT Mock Series (Tests 1–10) & PYQs',
+        order_id: orderId,
+        prefill: {
+          email: userEmail,
+        },
+        theme: {
+          color: '#1e3a8a',
+        },
+        handler: async (response: Record<string, unknown>) => {
+          try {
+            setIsProcessingPayment(true);
+            const { data: verifyData, error: verifyError } =
+              await supabase.functions.invoke('razorpay-verify', {
+                body: response,
+              });
+
+            if (verifyError) {
+              throw new Error(
+                verifyError.message ||
+                  'Payment verification failed. Please contact support@wbpscexam.in with your payment ID.'
               );
-            } catch {
-              // Webhook or verification function will mark student as paid
             }
-            window.location.reload();
-          },
-          modal: {
-            ondismiss: () => {
-              setIsProcessingPayment(false);
-            },
-          },
-        });
 
-        if (typeof rzp.on === 'function') {
-          rzp.on('payment.failed', (failResp) => {
+            if (
+              verifyData &&
+              typeof verifyData === 'object' &&
+              typeof (verifyData as Record<string, unknown>).error === 'string'
+            ) {
+              throw new Error(
+                (verifyData as Record<string, unknown>).error as string
+              );
+            }
+
+            if (onPaymentVerified) {
+              await onPaymentVerified();
+            } else {
+              window.location.reload();
+            }
+          } catch (verifyErr) {
             setErrorMsg(
-              failResp?.error?.description ||
-                'Razorpay payment could not be completed. Please try again.'
+              verifyErr instanceof Error
+                ? verifyErr.message
+                : 'Unable to verify payment automatically. Please refresh the page or contact support@wbpscexam.in.'
             );
+          } finally {
             setIsProcessingPayment(false);
-          });
-        }
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            setIsProcessingPayment(false);
+          },
+        },
+      });
 
-        rzp.open();
-        return;
+      if (typeof rzp.on === 'function') {
+        rzp.on('payment.failed', (failResp) => {
+          setErrorMsg(
+            failResp?.error?.description ||
+              'Razorpay payment could not be completed. Please try again.'
+          );
+          setIsProcessingPayment(false);
+        });
       }
 
-      const checkoutUrl =
-        (typeof payload.url === 'string' && payload.url) ||
-        (typeof payload.short_url === 'string' && payload.short_url) ||
-        (typeof payload.redirectUrl === 'string' && payload.redirectUrl) ||
-        (typeof payload.checkoutUrl === 'string' && payload.checkoutUrl) ||
-        (typeof payload.paymentUrl === 'string' && payload.paymentUrl) ||
-        (typeof nestedData?.url === 'string' && nestedData.url) ||
-        (typeof nestedData?.short_url === 'string' && nestedData.short_url) ||
-        (typeof nestedData?.redirectUrl === 'string' &&
-          nestedData.redirectUrl) ||
-        '';
-
-      if (checkoutUrl) {
-        window.location.assign(checkoutUrl);
-        return;
-      }
-
-      throw new Error(
-        'Razorpay order details were not returned by the payment server. Please try again shortly.'
-      );
+      rzp.open();
     } catch (err) {
       setErrorMsg(
         err instanceof Error

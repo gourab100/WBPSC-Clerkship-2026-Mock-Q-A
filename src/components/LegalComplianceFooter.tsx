@@ -277,7 +277,7 @@ export const LegalComplianceFooter: React.FC = () => {
                     <p>
                       All payments are processed securely through RBI-compliant
                       payment gateways and channels (
-                      <strong>PhonePe Payment Gateway / UPI</strong>). We{' '}
+                      <strong>Razorpay Payment Gateway / UPI</strong>). We{' '}
                       <strong>
                         never collect, store, or see your bank passwords,
                         debit/credit card numbers, CVV, or UPI PINs
@@ -353,7 +353,7 @@ export const LegalComplianceFooter: React.FC = () => {
                       >
                         {SUPPORT_EMAIL}
                       </a>{' '}
-                      with your registered Google email and PhonePe Transaction
+                      with your registered Google email and Razorpay Transaction
                       ID: your transaction will be verified and either your
                       account will be activated or a{' '}
                       <strong>
@@ -394,7 +394,7 @@ export const LegalComplianceFooter: React.FC = () => {
                         >
                           {SUPPORT_EMAIL}
                         </a>{' '}
-                        with your registered Google email and PhonePe
+                        with your registered Google email and Razorpay
                         Transaction ID (Response time: Within 24–48 hours |
                         Operating Region: Online Digital Platform — West Bengal,
                         India).

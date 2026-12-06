@@ -401,7 +401,7 @@ export default function App() {
       if (resolvedRow.is_admin || resolvedRow.is_paid) {
         setViewMode('questions');
       } else {
-        // Regular logged-in student with is_paid === false goes straight to PhonePe Checkout Screen
+        // Regular logged-in student with is_paid === false goes straight to Razorpay Checkout Screen
         setViewMode('payment');
       }
     };
@@ -472,7 +472,7 @@ export default function App() {
     (isAdminAuthenticated && !adminPreviewFreeMode) ||
     (!isAdminAuthenticated && isPaid);
 
-  // Regular logged-in student with is_admin === false and is_paid === false is strictly routed to PhonePe Checkout
+  // Regular logged-in student with is_admin === false and is_paid === false is strictly routed to Razorpay Checkout
   const isLoggedInUnpaidStudent =
     Boolean(normalizedUserEmail) && !isAdminUser && !isPaid;
 
@@ -709,7 +709,7 @@ export default function App() {
   /**
    * Strict Navigation Lock & Redirect Trigger:
    * - If unauthenticated (`!userEmail`), ALWAYS go strictly to Step 1: Google Sign-In (`viewMode = 'signin'`).
-   * - If authenticated (`userEmail`) and not unlocked, go to Step 2: ₹100 PhonePe Checkout (`viewMode = 'payment'`).
+   * - If authenticated (`userEmail`) and not unlocked, go to Step 2: ₹100 Razorpay Checkout (`viewMode = 'payment'`).
    * - If already unlocked, open Previous Year Questions (`primarySectionTab = 'pyq-archive'`).
    */
   const handleTriggerUnlockFlow = () => {
@@ -1197,7 +1197,7 @@ export default function App() {
     isExamInProgress
       ? 'Active CBT Mock Test in Progress (Q1 to Q100)'
       : isLoggedInUnpaidStudent || (!isUnlocked && !isAdminUser && viewMode === 'payment')
-      ? 'PhonePe Payment Gateway Checkout (₹100)'
+      ? 'Razorpay Payment Gateway Checkout (₹100)'
       : !isUnlocked && !isAdminUser && viewMode === 'signin'
       ? 'Candidate Sign-In — Unlock Complete Exam Access'
       : primarySectionTab === 'cbt-mock-tests'
@@ -1582,9 +1582,9 @@ export default function App() {
                           setViewMode('payment');
                           scrollToFeedTop();
                         }}
-                        className="w-full py-2.5 px-3 rounded-xl bg-[#5F259F] text-white font-extrabold hover:bg-[#4E1D84] transition-colors text-center cursor-pointer"
+                        className="w-full py-2.5 px-3 rounded-xl bg-[#02042B] text-white font-extrabold hover:bg-[#0B192C] transition-colors text-center cursor-pointer"
                       >
-                        Proceed to Pay ₹100 via PhonePe →
+                        Proceed to Pay ₹100 via Razorpay →
                       </button>
                     )}
 
@@ -1647,7 +1647,7 @@ export default function App() {
           id="top"
           className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-6 sm:py-8"
         >
-          {/* Regular logged-in student with is_paid === false is immediately routed to PhonePe Payment Gateway Checkout Screen */}
+          {/* Regular logged-in student with is_paid === false is immediately routed to Razorpay Payment Gateway Checkout Screen */}
           {isLoggedInUnpaidStudent ? (
             <div id="question-feed-top">
               <UpiQrPaymentScreen

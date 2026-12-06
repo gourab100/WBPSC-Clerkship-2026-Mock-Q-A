@@ -451,7 +451,7 @@ export const AdminOptionModal: React.FC<AdminOptionModalProps> = ({
                 </h3>
               </div>
               <span className="text-xs font-mono-tabular text-slate-500">
-                PhonePe · GPay · Paytm
+                Razorpay · GPay · Paytm
               </span>
             </div>
 

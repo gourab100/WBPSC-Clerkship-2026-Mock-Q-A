@@ -354,13 +354,13 @@ export const StudentSignInScreen: React.FC<StudentSignInScreenProps> = ({
                   </div>
                 </div>
 
-                {/* GPay / PhonePe / Paytm Circles */}
+                {/* GPay / Razorpay / Paytm Badges */}
                 <div className="flex items-center justify-center gap-2 pt-0.5">
                   <span className="px-2 py-0.5 rounded-full bg-white text-slate-900 text-[10px] font-extrabold">
                     GPay
                   </span>
-                  <span className="px-2 py-0.5 rounded-full bg-purple-700 text-white text-[10px] font-extrabold">
-                    पे
+                  <span className="px-2 py-0.5 rounded-full bg-[#02042B] text-[#3395FF] border border-[#3395FF]/40 text-[10px] font-extrabold">
+                    Razorpay
                   </span>
                   <span className="px-2 py-0.5 rounded-full bg-white text-sky-700 text-[10px] font-extrabold">
                     paytm
@@ -382,7 +382,7 @@ export const StudentSignInScreen: React.FC<StudentSignInScreenProps> = ({
 };
 
 /* ============================================================================
-   3. STEP 2 OF STRICT FLOW — DEDICATED PHONEPE PAYMENT GATEWAY CHECKOUT SCREEN
+   3. STEP 2 OF STRICT FLOW — DEDICATED RAZORPAY PAYMENT GATEWAY CHECKOUT SCREEN
       (Zero static QR image & Zero manual 12-digit UTR input box)
    ============================================================================ */
 interface UpiQrPaymentScreenProps {
@@ -397,6 +397,7 @@ interface UpiQrPaymentScreenProps {
 
 export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
   userEmail,
+  userName,
   onReturnToFreePreview,
 }) => {
   const [errorMsg, setErrorMsg] = useState('');
@@ -417,7 +418,7 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
     };
   }, []);
 
-  const handleProceedToPhonePe = async () => {
+  const handleProceedToRazorpay = async () => {
     setErrorMsg('');
     setIsProcessingPayment(true);
     try {
@@ -442,7 +443,7 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
       }
 
       const response = await fetch(
-        `${SUPABASE_URL}/functions/v1/phonepe-initiate`,
+        `${SUPABASE_URL}/functions/v1/razorpay-create-order`,
         {
           method: 'POST',
           headers: {
@@ -470,7 +471,7 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
             ? payload.error
             : typeof payload.message === 'string'
             ? payload.message
-            : 'Unable to initiate PhonePe checkout. Please try again.';
+            : 'Unable to initiate Razorpay checkout. Please try again.';
         throw new Error(serverErr);
       }
 
@@ -478,40 +479,137 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
         payload.data && typeof payload.data === 'object'
           ? (payload.data as Record<string, unknown>)
           : null;
-      const instrumentResponse =
-        nestedData?.instrumentResponse &&
-        typeof nestedData.instrumentResponse === 'object'
-          ? (nestedData.instrumentResponse as Record<string, unknown>)
-          : null;
-      const redirectInfo =
-        instrumentResponse?.redirectInfo &&
-        typeof instrumentResponse.redirectInfo === 'object'
-          ? (instrumentResponse.redirectInfo as Record<string, unknown>)
-          : null;
+
+      const orderId =
+        (typeof payload.orderId === 'string' && payload.orderId) ||
+        (typeof payload.order_id === 'string' && payload.order_id) ||
+        (typeof payload.id === 'string' && payload.id) ||
+        (typeof nestedData?.orderId === 'string' && nestedData.orderId) ||
+        (typeof nestedData?.order_id === 'string' && nestedData.order_id) ||
+        (typeof nestedData?.id === 'string' && nestedData.id) ||
+        '';
+
+      const keyId =
+        (typeof payload.keyId === 'string' && payload.keyId) ||
+        (typeof payload.key_id === 'string' && payload.key_id) ||
+        (typeof payload.key === 'string' && payload.key) ||
+        (typeof nestedData?.keyId === 'string' && nestedData.keyId) ||
+        (typeof nestedData?.key_id === 'string' && nestedData.key_id) ||
+        (typeof nestedData?.key === 'string' && nestedData.key) ||
+        '';
+
+      const amountInPaise =
+        typeof payload.amount === 'number'
+          ? payload.amount
+          : typeof nestedData?.amount === 'number'
+          ? nestedData.amount
+          : 10000;
+
+      const currency =
+        (typeof payload.currency === 'string' && payload.currency) ||
+        (typeof nestedData?.currency === 'string' && nestedData.currency) ||
+        'INR';
+
+      const RazorpayConstructor = (
+        window as unknown as {
+          Razorpay?: new (options: Record<string, unknown>) => {
+            open: () => void;
+            on?: (
+              event: string,
+              handler: (response: {
+                error?: { description?: string };
+              }) => void
+            ) => void;
+          };
+        }
+      ).Razorpay;
+
+      if (RazorpayConstructor && (orderId || keyId)) {
+        const rzp = new RazorpayConstructor({
+          key: keyId,
+          amount: amountInPaise,
+          currency,
+          name: 'WBPSC Clerkship 2026',
+          description:
+            'WBPSC Clerkship 2026 Complete Prep Portal (All PYQs + Mock Tests 1–10) — ₹100 One-Time Payment',
+          order_id: orderId || undefined,
+          prefill: {
+            email: userEmail,
+            name: userName || undefined,
+          },
+          notes: {
+            email: userEmail,
+          },
+          theme: {
+            color: '#0B192C',
+          },
+          handler: async (paymentResponse: Record<string, unknown>) => {
+            try {
+              await fetch(
+                `${SUPABASE_URL}/functions/v1/razorpay-verify-payment`,
+                {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${accessToken}`,
+                  },
+                  body: JSON.stringify({
+                    ...paymentResponse,
+                    email: userEmail,
+                  }),
+                }
+              );
+            } catch {
+              // Webhook or verification function will mark student as paid
+            }
+            window.location.reload();
+          },
+          modal: {
+            ondismiss: () => {
+              setIsProcessingPayment(false);
+            },
+          },
+        });
+
+        if (typeof rzp.on === 'function') {
+          rzp.on('payment.failed', (failResp) => {
+            setErrorMsg(
+              failResp?.error?.description ||
+                'Razorpay payment could not be completed. Please try again.'
+            );
+            setIsProcessingPayment(false);
+          });
+        }
+
+        rzp.open();
+        return;
+      }
 
       const checkoutUrl =
         (typeof payload.url === 'string' && payload.url) ||
+        (typeof payload.short_url === 'string' && payload.short_url) ||
         (typeof payload.redirectUrl === 'string' && payload.redirectUrl) ||
         (typeof payload.checkoutUrl === 'string' && payload.checkoutUrl) ||
         (typeof payload.paymentUrl === 'string' && payload.paymentUrl) ||
         (typeof nestedData?.url === 'string' && nestedData.url) ||
+        (typeof nestedData?.short_url === 'string' && nestedData.short_url) ||
         (typeof nestedData?.redirectUrl === 'string' &&
           nestedData.redirectUrl) ||
-        (typeof redirectInfo?.url === 'string' && redirectInfo.url) ||
         '';
 
-      if (!checkoutUrl) {
-        throw new Error(
-          'PhonePe checkout URL was not returned by the payment server. Please try again shortly.'
-        );
+      if (checkoutUrl) {
+        window.location.assign(checkoutUrl);
+        return;
       }
 
-      window.location.assign(checkoutUrl);
+      throw new Error(
+        'Razorpay order details were not returned by the payment server. Please try again shortly.'
+      );
     } catch (err) {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Could not connect to PhonePe Payment Gateway. Please try again.'
+          : 'Could not connect to Razorpay Payment Gateway. Please try again.'
       );
       setIsProcessingPayment(false);
     }
@@ -528,10 +626,10 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
 
   return (
     <section
-      data-testid="phonepe-checkout-screen"
+      data-testid="razorpay-checkout-screen"
       className="rounded-3xl overflow-hidden shadow-xl border border-slate-200/90 grid grid-cols-1 lg:grid-cols-12 min-h-[560px]"
     >
-      {/* LEFT PANEL: Soft Off-White Canvas with Dedicated PhonePe Checkout Card */}
+      {/* LEFT PANEL: Soft Off-White Canvas with Dedicated Razorpay Checkout Card */}
       <div className="lg:col-span-6 bg-[#EBEEF3] p-6 sm:p-10 flex flex-col items-center justify-center">
         <div className="w-full max-w-md bg-white rounded-3xl p-6 sm:p-8 shadow-lg border border-slate-100 space-y-6">
           {/* Signed-in Google Account Header */}
@@ -563,7 +661,7 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
               Order Summary
             </div>
             <div
-              data-testid="phonepe-order-summary"
+              data-testid="razorpay-order-summary"
               className="p-4 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-2"
             >
               <p className="text-sm sm:text-base font-extrabold text-[#0B192C] leading-snug">
@@ -576,22 +674,6 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
                   ₹100.00
                 </span>
               </div>
-            </div>
-          </div>
-
-          {/* Soft-Launch PhonePe Gateway Activation Banner */}
-          <div
-            data-testid="phonepe-soft-launch-banner"
-            role="status"
-            className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 space-y-1.5 shadow-2xs"
-          >
-            <div className="flex items-start gap-2.5">
-              <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-              <p className="text-xs sm:text-sm font-extrabold leading-relaxed text-amber-950">
-                Official PhonePe UPI Gateway Activation in Progress — Free Demo
-                &amp; Mock Test 1 are open now! Full ₹100 unlock goes live
-                within 24–48 hours.
-              </p>
             </div>
           </div>
 
@@ -613,7 +695,7 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
 
           {errorMsg && (
             <div
-              data-testid="phonepe-checkout-error"
+              data-testid="razorpay-checkout-error"
               className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800"
             >
               {errorMsg}
@@ -624,16 +706,24 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
           <div className="space-y-3 pt-1">
             <button
               type="button"
-              disabled={true}
-              aria-disabled="true"
-              data-testid="proceed-phonepe-btn"
-              onClick={handleProceedToPhonePe}
-              className="w-full inline-flex items-center justify-center gap-2.5 px-6 py-4 rounded-2xl bg-[#5F259F]/60 text-white/95 text-sm sm:text-base font-extrabold shadow-xs cursor-not-allowed select-none"
+              disabled={isBatchFull || isProcessingPayment || isCancelling}
+              data-testid="proceed-razorpay-btn"
+              onClick={handleProceedToRazorpay}
+              className="w-full inline-flex items-center justify-center gap-2.5 px-6 py-4 rounded-2xl bg-[#02042B] hover:bg-[#0B192C] disabled:opacity-60 text-white text-sm sm:text-base font-extrabold shadow-md transition-all cursor-pointer"
             >
-              <span className="w-6 h-6 rounded-full bg-white/90 text-[#5F259F] flex items-center justify-center text-xs font-extrabold shrink-0">
-                पे
-              </span>
-              <span>Payment Gateway Activating Soon</span>
+              {isProcessingPayment ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin text-[#3395FF]" />
+                  <span>Opening Razorpay Checkout...</span>
+                </>
+              ) : (
+                <>
+                  <span className="w-6 h-6 rounded-full bg-[#3395FF] text-white flex items-center justify-center text-xs font-extrabold shrink-0">
+                    ₹
+                  </span>
+                  <span>Proceed to Pay ₹100 via Razorpay</span>
+                </>
+              )}
             </button>
 
             <button
@@ -658,11 +748,11 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
             <div className="flex items-center justify-center gap-2">
               <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>
-                Instant automatic account activation upon PhonePe payment
+                Instant automatic account activation upon Razorpay payment
                 completion.
               </span>
             </div>
-            <div data-testid="phonepe-checkout-support-email">
+            <div data-testid="razorpay-checkout-support-email">
               Payment Support:{' '}
               <a
                 href="mailto:support@wbpscexam.in"
@@ -680,7 +770,7 @@ export const UpiQrPaymentScreen: React.FC<UpiQrPaymentScreenProps> = ({
         <div className="space-y-6">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-amber-400/30 text-amber-300 text-xs font-extrabold">
             <Lock className="w-3.5 h-3.5" />
-            <span>RBI-Compliant PhonePe Payment Gateway</span>
+            <span>RBI-Compliant Razorpay Payment Gateway</span>
           </div>
 
           <h3 className="text-2xl sm:text-4xl font-extrabold leading-tight tracking-tight">
